@@ -19,6 +19,7 @@ const PLATFORM_DEFAULTS: Record<PlatformId, string> = {
   facebook: `{{platform}} post ("message"): {{style}} At most {{maxLength}}. Hashtags: {{hashtagRules}}.`,
   instagram: `{{platform}} caption ("caption"): {{style}} At most {{maxLength}}. Put the hook in the first 125 characters. Put hashtags in the separate "hashtags" list, not in the caption: {{hashtagRules}}.`,
   telegram: `{{platform}} message ("text"): {{style}} At most {{maxLength}}. Hashtags: {{hashtagRules}}.`,
+  linkedin: `{{platform}} post ("text"): {{style}} At most {{maxLength}}. Hashtags: {{hashtagRules}}.`,
   whatsapp: `{{platform}} message ("caption"): {{style}} It fills one variable of an approved message template, so write a single paragraph with no line breaks, at most {{maxLength}}. No hashtags, no greeting (the template has it).`,
   medium: `{{platform}} story: a "title" (at most {{titleMax}}) and a "subtitle" that adds to it; "tags": {{tagRules}}. {{style}} The story body itself is the package body.`,
   youtube: `{{platform}} video: "title" at most {{titleMax}}, most important words first. "description" at most {{maxLength}}: {{style}} "tags": {{tagRules}}.`,

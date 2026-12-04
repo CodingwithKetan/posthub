@@ -6,6 +6,7 @@ import { getAt } from "../content-package/pointer";
 import { formatBytes } from "./media-specs";
 import { packageLanguages, renderPost, type RenderOptions, type RenderedPost } from "./render";
 import { templateProblem } from "./whatsapp";
+import { escapeLittleText } from "./linkedin";
 
 /**
  * Per-platform checks, run on the rendered post (what will really be sent), so appended
@@ -51,18 +52,22 @@ export function checkPost(pkg: unknown, platform: PlatformId, opts: CheckOptions
   // ---------- main text length ----------
   const limit = post.media.length > 0 && rules.mainText.withMediaLimit ? rules.mainText.withMediaLimit : rules.mainText.limit;
   const label = post.media.length > 0 && platform === "telegram" ? "caption" : rules.mainText.label.toLowerCase();
-  const len = measure(post.text, limit.mode);
+  // LinkedIn gets the text with a backslash before symbols like ( ) * _ @, and counts what it gets.
+  const sent = platform === "linkedin" ? escapeLittleText(post.text) : post.text;
+  const len = measure(sent, limit.mode);
+  const escapes = platform === "linkedin" ? len - measure(post.text, limit.mode) : 0;
   if (len > limit.max) {
     add({
       severity: "error",
       code: "text_too_long",
-      message: `${name} ${label} is ${n(len)}/${n(limit.max)} ${unit(limit.mode)}${post.usesFallbackText && platform !== "medium" ? ". It uses the main body; write a shorter one for " + name : ""}.`,
+      message: `${name} ${label} is ${n(len)}/${n(limit.max)} ${unit(limit.mode)}${escapes > 0 ? `, counting the ${n(escapes)} backslash${escapes === 1 ? "" : "es"} LinkedIn needs before symbols like ( ) * _ @` : ""}${post.usesFallbackText && platform !== "medium" ? ". It uses the main body; write a shorter one for " + name : ""}.`,
       pointer: post.pointers.text,
       count: len,
       max: limit.max,
     });
-  } else if (limit.warnAbove && len > limit.warnAbove && limit.note) {
-    add({ severity: "info", code: "text_long", message: `${limit.note}. This ${label} is ${n(len)}.`, pointer: post.pointers.text, count: len, max: limit.warnAbove });
+  } else if (limit.warnAbove && len - escapes > limit.warnAbove && limit.note) {
+    const shown = len - escapes;
+    add({ severity: "info", code: "text_long", message: `${limit.note}. This ${label} is ${n(shown)}.`, pointer: post.pointers.text, count: shown, max: limit.warnAbove });
   }
   if (platform === "telegram" && post.media.length > 0 && rules.mainText.limit.max > limit.max && len > limit.max) {
     // Already an error above; say what the way out is.
@@ -109,6 +114,18 @@ export function checkPost(pkg: unknown, platform: PlatformId, opts: CheckOptions
     if (videos > 1) add({ severity: "error", code: "media_one_video", message: `A Facebook post takes one video; this one has ${videos}. Post them separately.` });
     else if (videos === 1 && post.media.length > 1) {
       add({ severity: "warning", code: "media_video_only", message: "Facebook can’t mix a video with photos in one post. Only the video is posted; the photos are left out." });
+    }
+  }
+  if (platform === "linkedin") {
+    const videos = post.media.filter((m) => m.type === "video").length;
+    const images = post.media.filter((m) => m.type === "image").length;
+    if (videos > 1) add({ severity: "error", code: "media_one_video", message: `A LinkedIn post takes one video; this one has ${videos}. Post them separately.` });
+    else if (videos === 1 && images > 0) {
+      add({ severity: "warning", code: "media_video_only", message: `LinkedIn can’t mix a video with images in one post. Only the video is posted; ${images === 1 ? "the image is" : `the ${images} images are`} left out.` });
+    }
+    if (!videos && images > 20) add({ severity: "error", code: "media_too_many", message: `A LinkedIn post holds up to 20 images; this one has ${images}.` });
+    if (post.format === "link") {
+      add({ severity: "info", code: "linkedin_link_card", message: "LinkedIn shows a card for the link with the page’s title, description and image. PostHub reads them from the page when posting." });
     }
   }
   if (platform === "telegram" && post.media.length > 10) {
@@ -209,6 +226,7 @@ export function checkPost(pkg: unknown, platform: PlatformId, opts: CheckOptions
       if (platform === "youtube" && m.type === "image") continue; // said once above (thumbnail or not posted)
       if (platform === "medium" && m.type === "video") continue; // said once above
       if (platform === "whatsapp") continue; // said once in the WhatsApp checks
+      if (platform === "linkedin") continue; // said once above (images next to a video)
       add({ severity: "warning", code: "media_unsupported", message: `${which} can't be posted on ${name} and is left out.` });
       continue;
     }

@@ -48,6 +48,8 @@ export function ConnectDialog({ children, highlight, reconnectChat }: { children
             <MetaPanel platform={view} reconnect={!!start} onBack={start ? undefined : () => setView(null)} />
           ) : view === "youtube" ? (
             <YouTubePanel reconnect={!!start} onBack={start ? undefined : () => setView(null)} />
+          ) : view === "linkedin" ? (
+            <LinkedInPanel reconnect={!!start} onBack={start ? undefined : () => setView(null)} />
           ) : view === "whatsapp" ? (
             <WhatsAppForm reconnect={!!start} onBack={start ? undefined : () => setView(null)} onDone={() => setOpen(false)} />
           ) : view === "medium" ? (
@@ -325,6 +327,50 @@ function YouTubePanel({ reconnect, onBack }: { reconnect: boolean; onBack?: () =
           <a href="/api/oauth/google/start" onClick={() => setGoing(true)} aria-disabled={going}>
             {going ? <Loader2 className="animate-spin" aria-hidden /> : null}
             Continue with Google
+          </a>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function LinkedInPanel({ reconnect, onBack }: { reconnect: boolean; onBack?: () => void }) {
+  const [going, setGoing] = useState(false);
+  return (
+    <div>
+      <PanelHeader
+        platform="linkedin"
+        title={reconnect ? "Reconnect LinkedIn" : "Connect LinkedIn"}
+        description={reconnect ? "Sign in to LinkedIn again to renew access. Every profile and Page from that sign-in is renewed." : "Sign in to LinkedIn, then choose your profile and the Company Pages you post to."}
+        onBack={onBack}
+      />
+
+      <ol className="mt-6 grid gap-3 sm:grid-cols-3">
+        {[
+          ["Sign in", <>Use the LinkedIn account that should post: your own, or one that admins the Page.</>],
+          ["Choose", <>Your profile, and each Company Page where you&apos;re a Super admin or Content admin.</>],
+          ["Post", <>Access lasts 60 days. PostHub warns a week before; signing in again renews it.</>],
+        ].map(([title, text], i) => (
+          <li key={i} className="rounded-xl border bg-sunken/40 p-3.5">
+            <span className="grid size-6 place-items-center rounded-full bg-accent text-xs font-bold text-accent-ink">{i + 1}</span>
+            <p className="mt-2 text-sm font-semibold">{title}</p>
+            <p className="mt-0.5 text-sm text-ink-2">{text}</p>
+          </li>
+        ))}
+      </ol>
+
+      <Notice className="mt-4" title="Company Pages need LinkedIn’s approval">
+        Pages appear after sign-in only if LinkedIn has approved this server&apos;s app for its Community Management API. Otherwise you can add your personal profile. See docs/platforms/linkedin.md.
+      </Notice>
+
+      <div className="mt-6 flex items-center justify-end gap-2">
+        <Dialog.Close asChild>
+          <Button variant="ghost">Cancel</Button>
+        </Dialog.Close>
+        <Button asChild variant="primary">
+          <a href="/api/oauth/linkedin/start" onClick={() => setGoing(true)} aria-disabled={going}>
+            {going ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            Continue with LinkedIn
           </a>
         </Button>
       </div>

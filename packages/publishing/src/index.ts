@@ -21,13 +21,29 @@ export { YOUTUBE_SCOPES, SCOPE_MANAGE, exchangeGoogleCode, fetchMyChannel, googl
 export { whatsappAdapter, connectWhatsApp, syncWhatsAppTemplates, templateFor, templatesOf, components as whatsappComponents, SEND_SLICE_MS, type WhatsAppPayload, type WhatsAppTokens } from "./whatsapp/adapter";
 export { classifyWhatsAppFailure, parseTemplate, fetchTemplates, WHATSAPP_DEFAULT_BASE, type GraphTemplate } from "./whatsapp/api";
 export { handleWhatsAppWebhook, verifyChallenge, verifySignature, STOP_WORDS, type WebhookDeps, type WebhookSummary } from "./whatsapp/webhook";
+export { linkedinAdapter, linkedinAuthor, accessEnds as linkedinAccessEnds, type LinkedInPayload } from "./linkedin/adapter";
+export { classifyLinkedInFailure } from "./linkedin/api";
+export {
+  LINKEDIN_MEMBER_SCOPES,
+  LINKEDIN_PAGE_SCOPES,
+  exchangeLinkedInCode,
+  fetchLinkedInMember,
+  linkedinAuthUrl,
+  linkedinScopes,
+  listLinkedInTargets,
+  refreshLinkedInToken,
+  type LinkedInMember,
+  type LinkedInTarget,
+  type LinkedInTokens,
+} from "./linkedin/oauth";
 export { mediumAdapter, connectMedium, mediumMode, classifyMediumFailure, MEDIUM_NEW_STORY_URL, MEDIUM_IMPORT_URL, MEDIUM_API_TAGS, type MediumPayload, type MediumTokens } from "./medium/adapter";
 
 import { youtubeQuotaDay } from "@posthub/core";
 import * as db from "@posthub/db";
 import { getQuota, spendQuota } from "@posthub/db";
 import { getEnv } from "@posthub/env";
-import type { AdapterContext, GoogleConfig, MetaConfig, QuotaMeter, WhatsAppConfig, WhatsAppStore } from "./adapter";
+import type { AdapterContext, GoogleConfig, LinkedInConfig, MetaConfig, QuotaMeter, WhatsAppConfig, WhatsAppStore } from "./adapter";
+import { fetchPagePreview, fetchPublicImage } from "./net/safe-fetch";
 
 /** Meta settings from the environment. */
 export function metaConfigFromEnv(): MetaConfig {
@@ -65,6 +81,25 @@ export const youtubeConfigured = () => {
 export const youtubeQuotaMeter: QuotaMeter = {
   today: () => getQuota("youtube", youtubeQuotaDay(new Date())),
   spend: (units, uploads = 0) => spendQuota("youtube", youtubeQuotaDay(new Date()), units, uploads),
+};
+
+/** LinkedIn settings from the environment. clientId/secret are absent until LinkedIn is set up. */
+export function linkedinConfigFromEnv(): LinkedInConfig {
+  const env = getEnv();
+  return {
+    authBase: env.LINKEDIN_AUTH_BASE,
+    tokenBase: env.LINKEDIN_TOKEN_BASE,
+    apiBase: env.LINKEDIN_API_BASE,
+    version: env.LINKEDIN_VERSION,
+    clientId: env.LINKEDIN_CLIENT_ID,
+    clientSecret: env.LINKEDIN_CLIENT_SECRET,
+    pages: env.LINKEDIN_PAGES,
+  };
+}
+
+export const linkedinConfigured = () => {
+  const c = linkedinConfigFromEnv();
+  return !!(c.clientId && c.clientSecret);
 };
 
 export function whatsappConfigFromEnv(): WhatsAppConfig {
@@ -111,6 +146,9 @@ export function adapterContext(deps: {
     quota: youtubeQuotaMeter,
     whatsapp: { config: whatsappConfigFromEnv(), store: whatsappStore },
     medium: { apiBase: getEnv().MEDIUM_API_BASE },
+    linkedin: linkedinConfigFromEnv(),
+    linkPreview: fetchPagePreview,
+    fetchImage: (url) => fetchPublicImage(url),
     ...deps,
   };
-}
+}export { SafeFetchError, checkPublicUrl, fetchPagePreview, fetchPublicImage, isPublicAddress, parseHead, type LinkPreview } from "./net/safe-fetch";

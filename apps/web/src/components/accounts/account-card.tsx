@@ -43,7 +43,10 @@ export function AccountCard({ account: a, canManage }: { account: AccountDTO; ca
           >
             {a.displayName}
           </Link>
-          <p className="truncate text-sm text-ink-2">{a.handle ?? `ID ${a.externalId}`}</p>
+          <p className="truncate text-sm text-ink-2">
+            {a.linkedinKind && <span className="text-ink-3">{a.linkedinKind === "organization" ? "Company Page" : "Profile"} · </span>}
+            {a.handle ?? `ID ${a.externalId}`}
+          </p>
         </div>
         <AccountMenu account={a} canManage={canManage} />
       </div>

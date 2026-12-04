@@ -224,6 +224,15 @@ export const MetaConnectInput = z.object({
 });
 export type MetaConnectInput = z.infer<typeof MetaConnectInput>;
 
+export const LinkedInConnectInput = z.object({
+  pendingId: z.string().regex(/^[a-f0-9]{24}$/, "This sign-in has expired. Start again."),
+  picks: z
+    .array(z.object({ kind: z.enum(["person", "organization"]), externalId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }))
+    .min(1, "Pick your profile or at least one Page")
+    .max(100),
+});
+export type LinkedInConnectInput = z.infer<typeof LinkedInConnectInput>;
+
 /** "@name", "t.me/name", "https://t.me/name" or a numeric id → what the Bot API takes. */
 export function normalizeTelegramChat(raw: string): string | null {
   const s = raw.trim();

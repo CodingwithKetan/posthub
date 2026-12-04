@@ -1,8 +1,8 @@
 # PostHub
 
-One dashboard to write (or AI-draft) a post once, check it against each platform's rules, and publish it to chosen accounts on Telegram, Facebook Pages, Instagram, YouTube, WhatsApp and Medium.
+One dashboard to write (or AI-draft) a post once, check it against each platform's rules, and publish it to chosen accounts on Telegram, Facebook Pages, Instagram, LinkedIn, YouTube, WhatsApp and Medium.
 
-**Status: Phase 8 of 8.**
+**Status: Phase 9 (LinkedIn, added after the planned eight).**
 - Phase 1: sign-in, workspaces with roles, encrypted accounts, groups, Docker Compose.
 - Phase 2: AI connections, prompt templates, brand voices, the composer with review.
 - Phase 3: per-platform checks, post previews, and the media pipeline.
@@ -11,8 +11,9 @@ One dashboard to write (or AI-draft) a post once, check it against each platform
 - Phase 6: YouTube: resumable uploads, scheduled premieres by YouTube itself, custom thumbnails, caption files, playlists, and the daily quota.
 - Phase 7: WhatsApp templates to opted-in contact lists, and Medium (API or copy-and-paste).
 - Phase 8: the dashboard, a calendar with drag-to-move, the approvals queue with comments, the audit log, and UTM tags on your own links.
+- Phase 9: LinkedIn profiles and Company Pages: text, link cards, one or many images, and video, from one LinkedIn sign-in.
 
-All six platforms publish. WhatsApp sends approved templates to opted-in contacts (no Channels or Status: there is no official API). Medium posts through the API for profiles that still have a token, and otherwise hands you the story to paste.
+All seven platforms publish. WhatsApp sends approved templates to opted-in contacts (no Channels or Status: there is no official API). Medium posts through the API for profiles that still have a token, and otherwise hands you the story to paste.
 
 ## Run it locally
 
@@ -36,7 +37,7 @@ Everything in containers instead: `docker compose --profile app up --build`.
 | --- | --- | --- |
 | `pnpm test` | Encryption (tamper, wrong owner, key rotation), password hashing, log redaction, env validation, content-package schema (emoji/Devanagari lengths), input validation, roles, secret-free DTOs | nothing |
 | `pnpm test:int` | Real Mongo: sign-up transaction, tokens encrypted at rest, ciphertext moved between accounts is refused, workspace isolation, groups, last-owner guard | `pnpm infra:up` |
-| `pnpm test:smoke` | 358 HTTP checks against a running app (AI and publishing sections run when their fake servers are up): auth, cross-site write blocking, validation errors, roles across two users, no tokens in API or HTML, rate limiting | running app + `pnpm seed:dev` |
+| `pnpm test:smoke` | 413 HTTP checks against a running app (AI and publishing sections run when their fake servers are up): auth, cross-site write blocking, validation errors, roles across two users, no tokens in API or HTML, rate limiting | running app + `pnpm seed:dev` |
 | `pnpm test` (Phase 3) | Platform limits with emoji, Devanagari and UTF-8 byte edge cases; YouTube tag counting; hashtag placement; alt-text policy; crop and transcode plans; Markdown to Telegram HTML and WhatsApp; signed media links; storage keys; EXIF/GPS stripping; the link-preview SSRF block-list | nothing (ffmpeg tests skip without ffmpeg) |
 | `docker compose run --rm --no-deps -u root worker ./node_modules/.bin/vitest run --project unit packages/media` | The ffmpeg tests: probe, location stripping that keeps rotation, poster frames, transcoding under a size limit | the worker image |
 | `pnpm test` (Phase 4) | Time zones and DST gaps, spread offsets, backoff, post status roll-up, Telegram error classification (retry / give up / ask a person), the Telegram adapter against a stubbed API, the publish planner | nothing |
@@ -55,6 +56,8 @@ Everything in containers instead: `docker compose --profile app up --build`.
 | `pnpm test` (Phase 8) | UTM: only own domains and their subdomains, look-alikes refused, links already tagged left alone, Markdown images and the canonical link never tagged, `&amp;` in Telegram HTML, WhatsApp URL buttons; the planner keeping each account's spacing when a post moves, the AI review switch, limits counted on the tagged text | nothing |
 | `pnpm test:int` (Phase 8) | Moving a post (all or nothing, sent accounts stay, history and audit), daily limits not counting the post being moved, comments surviving send-back, the audit query (areas, people, dates, paging, a regex typed into a filter is plain text), calendar, needs-you and 30-day results, UTM tags reaching the platform and an account opting out | `pnpm infra:up` |
 | `pnpm test:smoke` (Phase 8 section) | Dashboard, calendar, approvals and audit pages; a post moved (never into the past, spacing kept, by an editor too, audited); a sent post can't move; comments (escaped); an editor's post in the approvals queue and sidebar badge, moved while waiting, then approved; the AI review switch; UTM tags on own links only; CSV export for owners only | the fake Telegram server, as for Phase 4 |
+| `pnpm test` (Phase 9) | LinkedIn's escaping (every reserved character, hashtags kept, UTM underscores), the format picked from media and link, the length counted as sent, video-only and 20-image limits; the adapter: sign-in scopes, member and Page listing with roles and paging, images saved as they upload, video parts resumed across attempts, a refused finalize restarting the upload, link cards from the page, 401/403/429/duplicate/5xx sorted, no answer on the final call needing a person, token renewal only for approved apps, no token in errors | nothing |
+| `pnpm test:smoke` (Phase 9 section) | Continue with LinkedIn end to end (state cookie, forged state, canceled sign-in, picker with profile and Pages, a Page role that can't post refused, one-time use, one sign-in renewing every account from it), Check now after losing a Page role and after access ends, text with reserved characters shown exactly as written, a profile and a Page, a used-up daily limit waiting without an attempt, a cut connection not posted twice, a duplicate refused with a link, multi-image with alt text, slow processing, a video sent in parts, a link card; no LinkedIn token in responses, pages or logs | `FAKE_LI_PART_BYTES=100000 node scripts/fake-linkedin.mjs` and the app started as in [docs/platforms/linkedin.md](docs/platforms/linkedin.md#trying-it-without-linkedin) |
 
 ## Layout
 
@@ -154,6 +157,15 @@ scripts/        smoke.sh
 - **UTM tags.** Workspace settings → Link tracking. Only links to the domains you list (and their subdomains) are tagged: `utm_source` and `utm_medium` per platform, `utm_campaign` from the post (its campaign, else its URL slug, else its title) and `utm_content` from the account's handle. Each account can turn tagging off or use other values. Links that already have any `utm_` parameter, images, and Medium's original-link setting are never changed. Tags are added when the post is rendered, so the checks count the final length and every preview shows the final links.
 - **Audit log** (Settings → Audit log, owners). Every change to accounts, members, settings and posts, newest first, filtered by area, person and dates, 50 per page, and as CSV (up to 10,000 rows; cells that would start a spreadsheet formula are prefixed with `'`).
 
+## How Phase 9 works
+
+- **One sign-in, many accounts.** *Continue with LinkedIn* asks for posting on the member's profile and, when the app has LinkedIn's Community Management API (`LINKEDIN_PAGES=true`), on the Company Pages they administer. The picker lists the profile and each Page with the person's role; a role that can't post (Analyst and the like) is shown but can't be ticked. Every account from one sign-in holds the same member token, encrypted, so signing in again renews all of them.
+- **60 days.** LinkedIn's tokens last 60 days and most apps get no refresh token. The account shows when access ends, turns **Expiring** a week before, and the daily check catches a lost Page role or removed access early. Apps LinkedIn approved for refresh tokens are renewed automatically.
+- **Text.** The post's LinkedIn text, or the body as plain text, plus the account's signature and hashtags. LinkedIn's "little text" format needs `| { } @ [ ] ( ) < > # \ * _ ~` escaped with a backslash (a `#word` stays a hashtag). PostHub escapes when it sends, and the 3,000-character check counts the escaped text, because that is what LinkedIn counts.
+- **Media.** Images and video go through LinkedIn's Images and Videos APIs: upload first, wait until LinkedIn says it's ready, then post. Each upload is saved on the job as it lands, so a retry carries on. Video goes in the parts LinkedIn names, each part's ETag kept for the final step. One video per post; with a video, images are left out (the checks warn).
+- **Links.** LinkedIn doesn't read linked pages, so PostHub does (title, description, image, through the same SSRF-safe reader as the composer's link preview), uploads the image and posts an article card. If the page can't be read, the card uses the post's title, with a note on the job.
+- **Failures.** 401 and 403 mark the account for reconnecting. 429 waits as long as LinkedIn asks without using an attempt. A duplicate fails with a link to the post already there. The final call has no idempotency key, so no answer there goes to **Check needed**. Setup: [docs/platforms/linkedin.md](docs/platforms/linkedin.md).
+
 ## Before running this on a server
 
 Not done in this build; do these before it faces the internet:
@@ -193,6 +205,16 @@ Needs your own Google Cloud project with the YouTube Data API v3. Unverified, it
 3. Create a **Web application** OAuth client with the redirect URI `<APP_URL>/api/oauth/google/callback`.
 4. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` and restart.
 5. **Accounts → Connect account → YouTube → Continue with Google**.
+
+### LinkedIn (live)
+
+Profiles work with a self-serve app; Company Pages need LinkedIn to approve the Community Management API on a separate app. Step-by-step: [docs/platforms/linkedin.md](docs/platforms/linkedin.md). In short:
+
+1. Create an app at <https://www.linkedin.com/developers/apps>, attached to a Company Page, and have a Page admin verify it.
+2. Profiles: add **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect**.
+3. Add the redirect URL `<APP_URL>/api/oauth/linkedin/callback`, and put `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` in `.env`.
+4. Pages: request the **Community Management API** on a new app with no other products; once approved, use that app's keys with `LINKEDIN_PAGES=true`.
+5. **Accounts → Connect account → LinkedIn → Continue with LinkedIn**. Sign in again within 60 days.
 
 ### WhatsApp (live)
 

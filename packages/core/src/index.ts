@@ -17,5 +17,6 @@ export * from "./platform/validate";
 export * from "./publishing";
 export * from "./text/subtitles";
 export * from "./platform/whatsapp";
+export * from "./platform/linkedin";
 export * from "./contacts";
 export * from "./utm";

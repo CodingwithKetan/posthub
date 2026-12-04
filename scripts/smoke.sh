@@ -5,6 +5,7 @@
 # node scripts/fake-meta.mjs (Facebook and Instagram checks), node scripts/fake-youtube.mjs (YouTube checks),
 # node scripts/fake-whatsapp.mjs and node scripts/fake-medium.mjs (WhatsApp and Medium checks).
 # Phase 8 (calendar moves, comments, approvals, UTM) reuses the fake Telegram channels.
+# Phase 9: FAKE_LI_PART_BYTES=100000 node scripts/fake-linkedin.mjs (LinkedIn checks).
 # Clears rate-limit counters first so repeated runs are not throttled.
 set -u
 BASE=${BASE:-http://localhost:3000}
@@ -887,7 +888,7 @@ else
   curl -s -o /dev/null -b $DIR/owner -H "origin: $BASE" -X DELETE $BASE/api/drafts/$DAI
 
   # UTM: own-domain links are tagged per account at publish time.
-  UTMP='{"facebook":{"source":"facebook","medium":"social"},"instagram":{"source":"instagram","medium":"social"},"telegram":{"source":"telegram","medium":"social"},"whatsapp":{"source":"whatsapp","medium":"social"},"medium":{"source":"medium","medium":"social"},"youtube":{"source":"youtube","medium":"social"}}'
+  UTMP='{"facebook":{"source":"facebook","medium":"social"},"instagram":{"source":"instagram","medium":"social"},"telegram":{"source":"telegram","medium":"social"},"whatsapp":{"source":"whatsapp","medium":"social"},"medium":{"source":"medium","medium":"social"},"youtube":{"source":"youtube","medium":"social"},"linkedin":{"source":"linkedin","medium":"social"}}'
   R=$(curl -s -b $DIR/owner "${J[@]}" -X PATCH -d "$(jq -n --argjson p "$UTMP" '{utm:{enabled:true,domains:["https://www.KulhadCafe.in/"],platforms:$p,content:"account"}}')" $BASE/api/workspace)
   check "UTM domains are saved cleaned up" "$(jq -r '.workspace.settings.utm.domains | join(",")' <<<"$R")" "kulhadcafe.in"
   DU=$(newdraft "UTM smoke $S" "Menu: https://kulhadcafe.in/menu. Map: https://maps.example.com/k and https://kulhadcafe.in/x?utm_source=print")
@@ -917,6 +918,165 @@ else
   curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X PATCH -d "$(jq -n --argjson a "$WAS_APPROVAL" --argjson p "$UTMP" '{requireApproval:$a,requireAiReview:true,utm:{enabled:true,domains:[],platforms:$p,content:"account"}}')" $BASE/api/workspace
   curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X POST $BASE/api/posts/$P8/cancel
   curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X POST $BASE/api/posts/$PA/cancel
+fi
+
+echo "LinkedIn (Phase 9; fake LinkedIn: FAKE_LI_PART_BYTES=100000 node scripts/fake-linkedin.mjs, app started with LINKEDIN_* pointing at it and LINKEDIN_PAGES=true)"
+FAKE_LI=${FAKE_LI:-http://localhost:12100}
+docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
+lisignin() { # jar member → where PostHub sends the browser after LinkedIn (the "Continue as" click is faked)
+  local S C
+  S=$(curl -s -o /dev/null -w '%{redirect_url}' -b $1 -c $1 "$BASE/api/oauth/linkedin/start")
+  C=$(curl -s -o /dev/null -w '%{redirect_url}' "${S/\/oauth\/v2\/authorization?//oauth/v2/authorization/choose?member=$2&}")
+  curl -s -o /dev/null -w '%{redirect_url}' -b $1 -c $1 "$C"
+}
+lipick() { # pendingId picksJSON
+  curl -s -b $DIR/owner "${J[@]}" -d "$(jq -n --arg p "$1" --argjson k "$2" '{pendingId:$p,picks:$k}')" $BASE/api/accounts/linkedin
+}
+pendof() { sed -E 's/.*p=([a-f0-9]{24}).*/\1/' <<<"$1"; }
+lisent() { curl -s $FAKE_LI/sent; }
+settled='[.jobs[] | select((.status | IN("scheduled","queued","publishing")) or (.status == "retrying" and .lastError.code != "rate_limited"))] | length == 0'
+
+if ! curl -s -o /dev/null "$FAKE_LI/sent"; then
+  echo "  skip  fake LinkedIn server not running on :12100"
+else
+  curl -s -o /dev/null -X POST $FAKE_LI/reset
+  H=$(curl -s -D - -o /dev/null -b $DIR/owner -c $DIR/owner "$BASE/api/oauth/linkedin/start")
+  LOC=$(grep -i '^location:' <<<"$H" | tr -d '\r' | cut -d' ' -f2)
+  if [[ "$LOC" != "$FAKE_LI/oauth/v2/authorization"* ]]; then
+    echo "  skip  the app isn't using the fake LinkedIn server (set LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, LINKEDIN_PAGES=true and LINKEDIN_*_BASE): ${LOC:0:200}"
+  else
+    ok "Continue with LinkedIn goes to LinkedIn's consent screen"
+    has "…asking to post as the member and their Pages" "$LOC" "scope=r_basicprofile+w_member_social+w_organization_social"
+    has "…and to see which Pages they run" "$LOC" "rw_organization_admin"
+    has "…with a state value" "$LOC" "state="
+    has "…and a short-lived, http-only state cookie" "$(grep -i '^set-cookie: ph_linkedin_oauth' <<<"$H")" "HttpOnly"
+    check "an editor can't start a sign-in" "$(code -b $DIR/ed "$BASE/api/oauth/linkedin/start")" "403"
+    S=$(curl -s -o /dev/null -w '%{redirect_url}' -b $DIR/owner -c $DIR/owner "$BASE/api/oauth/linkedin/start")
+    C=$(curl -s -o /dev/null -w '%{redirect_url}' "${S/\/oauth\/v2\/authorization?//oauth/v2/authorization/choose?member=aSmoke01&}")
+    has "a callback with someone else's state is refused" "$(curl -s -o /dev/null -w '%{redirect_url}' -b $DIR/owner -c $DIR/owner "$(sed -E 's/state=[^&]+/state=forged/' <<<"$C")")" "connect_error=That%20LinkedIn%20sign-in%20didn"
+    curl -s -o /dev/null -X POST -d '{"deny":true}' $FAKE_LI/next-login
+    has "canceling on LinkedIn connects nothing, and says so" "$(lisignin $DIR/owner aSmoke01)" "sign-in%20was%20canceled"
+
+    R=$(lisignin $DIR/owner aSmoke01)
+    has "after LinkedIn, you pick what to add" "$R" "$BASE/accounts/connect/linkedin?p="
+    PEND=$(pendof "$R")
+    PG=$(curl -s -b $DIR/owner "$BASE/accounts/connect/linkedin?p=$PEND")
+    has "…the picker lists the member's profile" "$PG" "Asha Rao"
+    has "…and each Company Page they have a role on" "$PG" "Kulhad Café"
+    has "…with their role" "$PG" "a Content admin"
+    has "…and says why a Page can't be added" "$PG" "A Super admin can make you a Content admin"
+    hasnt "…no tokens in the page" "$PG" "AQV[A-Za-z0-9]\{20\}"
+    hasnt "another person can't see this sign-in's Pages" "$(curl -s -b $DIR/ed "$BASE/accounts/connect/linkedin?p=$PEND")" "Kulhad Café"
+    has "a Page you can only view is refused" "$(lipick "$PEND" '[{"kind":"organization","externalId":"1005"}]')" "can’t post"
+    R=$(lipick "$PEND" '[{"kind":"person","externalId":"aSmoke01"},{"kind":"organization","externalId":"1001"},{"kind":"organization","externalId":"1002"},{"kind":"organization","externalId":"1003"},{"kind":"organization","externalId":"1004"}]')
+    check "…the sign-in still works after that: profile and four Pages added" "$(jq '.accounts | length' <<<"$R")" "5"
+    check "…each says whether it's a profile or a Page" "$(jq -r '[.accounts[].linkedinKind] | join(",")' <<<"$R")" "person,organization,organization,organization,organization"
+    check "…access ends in about 60 days" "$(jq -r '.accounts[0].tokenExpiresAt | sub("\\.[0-9]+Z$";"Z") | fromdate - now | . > 59*86400 and . < 61*86400' <<<"$R")" "true"
+    hasnt "…no tokens in the answer" "$R" "AQV[A-Za-z0-9]\{20\}"
+    check "a sign-in can be used once" "$(code -b $DIR/owner "${J[@]}" -d "$(jq -n --arg p "$PEND" '{pendingId:$p,picks:[{kind:"person",externalId:"aSmoke01"}]}')" $BASE/api/accounts/linkedin)" "404"
+    R=$(lipick "$(pendof "$(lisignin $DIR/owner aSmoke01)")" '[{"kind":"organization","externalId":"1001"}]')
+    check "signing in again for one Page renews the other four too" "$(jq -r .renewed <<<"$R")" "4"
+    ALL=$(curl -s -b $DIR/owner $BASE/api/accounts)
+    check "…no duplicates" "$(jq '[.accounts[] | select(.platform == "linkedin")] | length' <<<"$ALL")" "5"
+    hasnt "the accounts list has no tokens" "$ALL" "AQV[A-Za-z0-9]\{20\}"
+    LIME=$(acctid "$ALL" linkedin aSmoke01); LIOK=$(acctid "$ALL" linkedin 1001); LISLOW=$(acctid "$ALL" linkedin 1002)
+    LIBUSY=$(acctid "$ALL" linkedin 1003); LIDROP=$(acctid "$ALL" linkedin 1004)
+    check "Check now on a Page" "$(curl -s -b $DIR/owner "${J[@]}" -X POST $BASE/api/accounts/$LIOK/verify | jq -r .account.status)" "active"
+    curl -s -o /dev/null -X POST -d '{"org":"1001","role":"ANALYST"}' $FAKE_LI/set-role
+    R=$(curl -s -b $DIR/owner "${J[@]}" -X POST $BASE/api/accounts/$LIOK/verify)
+    check "Check now after losing the Page's admin role: marked broken" "$(jq -r .account.status <<<"$R")" "error"
+    has "…with what to do" "$(jq -r .account.statusReason <<<"$R")" "no longer have a role on this Page"
+    curl -s -o /dev/null -X POST -d '{"org":"1001","role":"ADMINISTRATOR"}' $FAKE_LI/set-role
+    check "…and fine again once the role is back" "$(curl -s -b $DIR/owner "${J[@]}" -X POST $BASE/api/accounts/$LIOK/verify | jq -r .account.status)" "active"
+    has "the account page says what it is" "$(curl -s -b $DIR/owner $BASE/accounts/$LIOK)" "Company Page"
+
+    # --- text with LinkedIn's reserved characters, to the profile and three Pages ---
+    TXT="Chai (₹40) & samosa_s [new] at kulhad.in/menu #Monsoon $RANDOM"
+    D=$(metadraft "Smoke LinkedIn $RANDOM" "$TXT" '["linkedin"]' '[]' '{}' '[]')
+    R=$(publish $DIR/owner "$D" "[\"$LIME\",\"$LIOK\",\"$LIBUSY\",\"$LIDROP\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")
+    PL=$(jq -r .post.id <<<"$R")
+    [ "$PL" != "null" ] || echo "    response: ${R:0:600}"
+    R=$(waitfor $PL "$settled" 90)
+    JM=$(jobof "$R" "$LIME"); JO=$(jobof "$R" "$LIOK"); JB=$(jobof "$R" "$LIBUSY"); JD=$(jobof "$R" "$LIDROP")
+    check "LinkedIn text post published on the profile" "$(jq -r '"\(.status) \(.attempts)"' <<<"$JM")" "published 1"
+    has "…with a link to it" "$(jq -r .result.url <<<"$JM")" "https://www.linkedin.com/feed/update/urn:li:share:"
+    P=$(lisent | jq -c '[.posts[] | select(.author == "urn:li:person:aSmoke01")]')
+    check "…posted once, members see the text exactly as written" "$(jq -r '"\(length) \(.[0].shown)"' <<<"$P")" "1 $TXT"
+    check "…every reserved character was escaped" "$(jq -r '.[0].unescaped | length' <<<"$P")" "0"
+    check "…public, on the main feed" "$(jq -r '.[0].visibility' <<<"$P")" "PUBLIC"
+    check "and as a Company Page" "$(jq -r .status <<<"$JO") $(lisent | jq -r '[.posts[] | select(.author == "urn:li:organization:1001")] | length')" "published 1"
+    check "LinkedIn's daily limit reached: waits, no attempt used" "$(jq -r '"\(.status) \(.attempts) \(.lastError.code)"' <<<"$JB")" "retrying 0 rate_limited"
+    check "…until the hour LinkedIn asked for" "$(jq -r '.runAt | sub("\\.[0-9]+Z$";"Z") | fromdate - now | . > 3000' <<<"$JB")" "true"
+    check "connection cut after posting → a person checks, not sent again" "$(jq -r '"\(.status) \(.attempts)"' <<<"$JD")" "needs_verification 1"
+    check "…LinkedIn got it exactly once" "$(lisent | jq '[.posts[] | select(.author == "urn:li:organization:1004")] | length')" "1"
+    curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X POST $BASE/api/posts/$PL/cancel
+
+    # --- the same text again: LinkedIn refuses duplicates ---
+    D2=$(metadraft "Smoke LinkedIn dup $RANDOM" "$TXT" '["linkedin"]' '[]' '{}' '[]')
+    R=$(publish $DIR/owner "$D2" "[\"$LIOK\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")
+    R=$(waitfor $(jq -r .post.id <<<"$R") "$settled" 60)
+    JU=$(jobof "$R" "$LIOK")
+    check "a duplicate LinkedIn refuses → failed, not retried" "$(jq -r '"\(.status) \(.attempts) \(.lastError.code)"' <<<"$JU")" "failed 1 duplicate"
+    has "…linking to the post already there" "$(jq -r .lastError.message <<<"$JU")" "linkedin.com/feed/update/urn:li:share:"
+
+    # --- two photos with alt text, to a Page and a slow Page ---
+    if [ -n "${PID:-}" ]; then
+      MEDIA=$(jq -n --arg a "$PID" '[{id:"7a1c2a3e-1b2c-4d5e-8f90-123456789abc",assetId:$a,type:"image",mimeType:"image/jpeg",width:1080,height:1920,altText:"Ginger chai on a rainy window ledge",decorative:false,order:0,caption:"",title:"",description:""},{id:"7b1c2a3e-1b2c-4d5e-8f90-123456789abc",assetId:$a,type:"image",mimeType:"image/jpeg",width:1080,height:1920,altText:"The same chai, closer",decorative:false,order:1,caption:"",title:"",description:""}]')
+      D=$(metadraft "Smoke LinkedIn photos $RANDOM" "Two views of the monsoon special $RANDOM." '["linkedin"]' "$MEDIA" '{}' '[]')
+      R=$(publish $DIR/owner "$D" "[\"$LIOK\",\"$LISLOW\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")
+      PI=$(jq -r .post.id <<<"$R")
+      [ "$PI" != "null" ] || echo "    response: ${R:0:600}"
+      R=$(waitfor $PI "$settled" 120)
+      check "LinkedIn photos published on a Page" "$(jq -r .status <<<"$(jobof "$R" "$LIOK")")" "published"
+      P=$(lisent | jq -c '[.posts[] | select(.author == "urn:li:organization:1001" and .kind == "multi_image")][0]')
+      check "…as one multi-image post, with each photo's alt text" "$(jq -r '[.content.multiImage.images[].altText] | join(" | ")' <<<"$P")" "Ginger chai on a rainy window ledge | The same chai, closer"
+      check "…uploaded as JPEGs" "$(lisent | jq -r '[.images[] | select(.owner == "urn:li:organization:1001" and .type == "image/jpeg" and .bytes > 1000)] | length')" "2"
+      check "slow image processing: waited, then published in one attempt" "$(jq -r '"\(.status) \(.attempts)"' <<<"$(jobof "$R" "$LISLOW")")" "published 1"
+    else
+      echo "  skip  photo posts (need the Phase 3 photo from the Docker stack)"
+    fi
+
+    # --- a video, sent in parts ---
+    if [ -n "${VIDA:-}" ]; then
+      MEDIA=$(jq -n --arg v "$VIDA" '[{id:"7c1c2a3e-1b2c-4d5e-8f90-123456789abc",assetId:$v,type:"video",mimeType:"video/mp4",width:640,height:360,durationSec:4,order:0,caption:"",title:"",description:"",burnInCaptions:false,captions:[]}]')
+      D=$(metadraft "Monsoon chai video $RANDOM" "Brewed slow $RANDOM." '["linkedin"]' "$MEDIA" '{}' '[]')
+      R=$(publish $DIR/owner "$D" "[\"$LIOK\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")
+      PV=$(jq -r .post.id <<<"$R")
+      [ "$PV" != "null" ] || echo "    response: ${R:0:600}"
+      R=$(waitfor $PV "$settled" 180)
+      check "LinkedIn video published" "$(jq -r '"\(.status) \(.attempts)"' <<<"$(jobof "$R" "$LIOK")")" "published 1"
+      V=$(lisent | jq -c '[.videos[] | select(.owner == "urn:li:organization:1001")][0]')
+      check "…sent in the parts LinkedIn asked for, all of them" "$(jq -r '"\(.parts > 1) \(.parts == .uploaded) \(.status)"' <<<"$V")" "true true AVAILABLE"
+      check "…posted with the post's title" "$(lisent | jq -r '[.posts[] | select(.kind == "video")][0].content.media.title' | grep -c '^Monsoon chai video')" "1"
+    else
+      echo "  skip  video posts (need the Phase 3 video from the Docker stack)"
+    fi
+
+    # --- a link: PostHub reads the page for the card (LinkedIn doesn't) ---
+    D=$(curl -s -b $DIR/owner "${J[@]}" -d '{}' $BASE/api/drafts)
+    DL=$(jq -r .draft.id <<<"$D")
+    PKG=$(jq -n --arg b "Our new menu is up $RANDOM." '{schemaVersion:1,core:{topic:"Menu",language:"en",tone:"",audience:"",canonicalUrl:"https://example.com/"},text:{title:"The monsoon menu",subtitle:"",shortSummary:"",body:$b,callToAction:""},seo:{metaDescription:"",slug:"",primaryKeyword:"",keywords:[]},taxonomy:{tags:[],hashtags:[],category:"",topics:[]},media:[],disclosure:{aiGenerated:false,sponsored:false,madeForKids:false},platformOverrides:{},localizations:{},provenance:{}}')
+    curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X PUT -d "$(jq -n --argjson p "$PKG" --argjson v "$(jq -r .draft.version <<<"$D")" '{package:$p,platforms:["linkedin"],version:$v}')" $BASE/api/drafts/$DL
+    R=$(publish $DIR/owner "$DL" "[\"$LIME\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")
+    R=$(waitfor $(jq -r .post.id <<<"$R") "$settled" 60)
+    check "LinkedIn link post published" "$(jq -r .status <<<"$(jobof "$R" "$LIME")")" "published"
+    A=$(lisent | jq -c '[.posts[] | select(.kind == "article")][0].content.article')
+    has "…as a link card to the page" "$(jq -r .source <<<"$A")" "^https://example.com/"
+    check "…titled from the page, or the post's title if it couldn't be read" "$(jq -r .title <<<"$A" | grep -cE '^(Example Domain|The monsoon menu)$')" "1"
+
+    # --- LinkedIn ends the member's access ---
+    docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
+    curl -s -o /dev/null -X POST -d '{"member":"aSmoke01"}' $FAKE_LI/revoke
+    R=$(curl -s -b $DIR/owner "${J[@]}" -X POST $BASE/api/accounts/$LIME/verify)
+    check "Check now after LinkedIn ended access: marked broken" "$(jq -r .account.status <<<"$R")" "error"
+    has "…asks to reconnect" "$(jq -r .account.statusReason <<<"$R")" "Reconnect"
+    lipick "$(pendof "$(lisignin $DIR/owner aSmoke01)")" '[{"kind":"person","externalId":"aSmoke01"}]' >/dev/null
+    check "…signing in again fixes it" "$(curl -s -b $DIR/owner $BASE/api/accounts/$LIME | jq -r .account.status)" "active"
+
+    if [ "$BASE" = "http://localhost:3000" ]; then
+      check "LinkedIn tokens never reach the logs" "$( (docker logs posthub-web-1; docker logs posthub-worker-1) 2>&1 | grep -c 'AQV[A-Za-z0-9]\{20\}\|AQX[A-Za-z0-9]\{20\}')" "0"
+    fi
+  fi
 fi
 
 echo "Rate limiting"

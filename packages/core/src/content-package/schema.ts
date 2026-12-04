@@ -183,6 +183,10 @@ const TelegramOverride = z.object({
   appendAltTextToCaption: z.boolean().optional(),
 });
 
+const LinkedInOverride = z.object({
+  text: z.string().max(10_000).optional(), // 3,000 checked by the validator, on the escaped text
+});
+
 const PackagePointer = z.string().regex(/^(\/[^/]+)+$/, "JSON Pointer, e.g. /text/title");
 const WhatsAppSource = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("field"), pointer: PackagePointer }),
@@ -248,6 +252,7 @@ export const PlatformOverridesSchema = z.object({
   facebook: FacebookOverride.optional(),
   instagram: InstagramOverride.optional(),
   telegram: TelegramOverride.optional(),
+  linkedin: LinkedInOverride.optional(),
   whatsapp: WhatsAppOverride.optional(),
   medium: MediumOverride.optional(),
   youtube: YouTubeOverride.optional(),

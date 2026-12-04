@@ -20,7 +20,7 @@ import {
 import { logger } from "@posthub/log";
 import { getEnv } from "@posthub/env";
 import { enqueueMedia, publicMediaTarget } from "@posthub/media";
-import { dispatchDue, googleConfigFromEnv, planPublish, publishAssetsFor, youtubeConfigured, youtubeQuotaMeter, type Plan } from "@posthub/publishing";
+import { dispatchDue, googleConfigFromEnv, linkedinConfigured, planPublish, publishAssetsFor, youtubeConfigured, youtubeQuotaMeter, type Plan } from "@posthub/publishing";
 
 /** Who a post's WhatsApp lists reach, when a WhatsApp number is picked. */
 async function whatsappAudienceFor(workspaceId: string, pkg: Record<string, unknown>, picked: boolean) {
@@ -136,7 +136,11 @@ export async function planOrPublish(ctx: { workspaceId: string; userId: string; 
     countJobs: countAccountJobsBetween,
     extraBlockers: extra,
     publicMedia: input.accountIds.length && accounts.some((a) => a.platform === "instagram" && input.accountIds.includes(a.id)) ? (await publicMediaTarget()).reachable : undefined,
-    unconfigured: [...(metaConfigured() ? [] : (["facebook", "instagram"] as const)), ...(youtubeConfigured() ? [] : (["youtube"] as const))],
+    unconfigured: [
+      ...(metaConfigured() ? [] : (["facebook", "instagram"] as const)),
+      ...(youtubeConfigured() ? [] : (["youtube"] as const)),
+      ...(linkedinConfigured() ? [] : (["linkedin"] as const)),
+    ],
     youtubeQuota: accounts.some((a) => a.platform === "youtube" && input.accountIds.includes(a.id)) ? await youtubeQuotaNow() : undefined,
     accountMeta: await getAccountsMeta(ctx.workspaceId, input.accountIds),
     whatsappAudience: await whatsappAudienceFor(ctx.workspaceId, draft.package, accounts.some((a) => a.platform === "whatsapp" && input.accountIds.includes(a.id))),
@@ -207,7 +211,11 @@ export async function reschedulePost(ctx: { workspaceId: string; userId: string 
     },
     assets,
     countJobs: (accountId, start, end) => countAccountJobsBetween(accountId, start, end, postId),
-    unconfigured: [...(metaConfigured() ? [] : (["facebook", "instagram"] as const)), ...(youtubeConfigured() ? [] : (["youtube"] as const))],
+    unconfigured: [
+      ...(metaConfigured() ? [] : (["facebook", "instagram"] as const)),
+      ...(youtubeConfigured() ? [] : (["youtube"] as const)),
+      ...(linkedinConfigured() ? [] : (["linkedin"] as const)),
+    ],
     accountMeta: await getAccountsMeta(ctx.workspaceId, accountIds),
   });
   // A move must never land in the past, even within the planner's one-minute grace.

@@ -6,6 +6,7 @@ import { telegramAdapter } from "./telegram/adapter";
 import { youtubeAdapter } from "./youtube/adapter";
 import { whatsappAdapter } from "./whatsapp/adapter";
 import { mediumAdapter } from "./medium/adapter";
+import { linkedinAdapter } from "./linkedin/adapter";
 
 /**
  * Platforms that can publish. Adding one is a new folder plus one line here; the planner,
@@ -15,6 +16,7 @@ const ADAPTERS: Partial<Record<PlatformId, PlatformAdapter<any, any>>> = {
   telegram: telegramAdapter,
   facebook: facebookAdapter,
   instagram: instagramAdapter,
+  linkedin: linkedinAdapter,
   youtube: youtubeAdapter,
   whatsapp: whatsappAdapter,
   medium: mediumAdapter,

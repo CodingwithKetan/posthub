@@ -44,7 +44,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
       <PageHeader
         parent={{ href: "/accounts", label: "Accounts" }}
         title={account.displayName}
-        description={`${info.name} ${info.accountNoun[0]}${account.handle ? `, ${account.handle}` : ""}`}
+        description={`${info.name} ${account.linkedinKind ? (account.linkedinKind === "organization" ? "Company Page" : "profile") : info.accountNoun[0]}${account.handle ? `, ${account.handle}` : ""}`}
       />
 
       {connected && (
@@ -87,8 +87,9 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                 ["Platform ID", <span key="x" className="select-all">{account.externalId}</span>],
                 ["Last verified", relativeTime(account.lastVerifiedAt) ?? "Never"],
                 ...(whatsapp && meta.qualityRating ? ([["Quality rating", `${String(meta.qualityRating).charAt(0)}${String(meta.qualityRating).slice(1).toLowerCase()} (from Meta)`]] as Array<[string, React.ReactNode]>) : []),
+                ...(account.linkedinKind ? ([["Posts as", account.linkedinKind === "organization" ? "Company Page (you’re an admin)" : "Your LinkedIn profile"]] as Array<[string, React.ReactNode]>) : []),
                 ...(account.platform === "medium" ? ([["Posting", mediumApi ? "Through Medium’s API (integration token)" : "Copy and paste: you post it on Medium"]] as Array<[string, React.ReactNode]>) : []),
-                ["Token", account.platform === "medium" && !mediumApi ? "None" : youtube ? "Renewed automatically" : account.tokenExpiresAt ? `${expired ? "Expired" : "Expires"} ${relativeTime(account.tokenExpiresAt)}` : "Doesn’t expire"],
+                ["Token", account.platform === "medium" && !mediumApi ? "None" : youtube ? "Renewed automatically" : account.tokenExpiresAt ? `${expired ? "Expired" : "Expires"} ${relativeTime(account.tokenExpiresAt)}${account.platform === "linkedin" && !expired ? ". Sign in again to renew" : ""}` : "Doesn’t expire"],
                 ["Permissions", account.scopes.length ? account.scopes.map((x) => x.replace(GOOGLE_SCOPE, "")).join(", ") : <span key="s" className="text-ink-3">None recorded</span>],
                 ["Groups", groups.length ? (
                   <span key="g" className="flex flex-col">

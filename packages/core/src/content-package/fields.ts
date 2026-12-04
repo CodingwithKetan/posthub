@@ -75,6 +75,7 @@ export const PLATFORM_FIELDS: Record<PlatformId, string[]> = {
   facebook: ["message"],
   instagram: ["caption", "hashtags"],
   telegram: ["text"],
+  linkedin: ["text"],
   whatsapp: ["caption"],
   medium: ["title", "subtitle", "tags"],
   youtube: ["title", "description", "tags"],

@@ -33,6 +33,14 @@ export const PLATFORM_RULES: Record<PlatformId, PlatformRules> = {
     altText: "supported",
     style: "Hook in the first 125 characters. Short paragraphs, line breaks, a few emoji at most. Plain text, no links (links aren't clickable).",
   },
+  linkedin: {
+    // Commentary is sent in LinkedIn's "little text" format, where ( ) [ ] { } < > @ | * _ ~ \ are
+    // escaped with a backslash. The limit is checked on the text as sent (see checkPost).
+    mainText: { field: "text", label: "Post text", limit: { max: 3_000, mode: "graphemes", warnAbove: 210, note: "LinkedIn shows about the first 210 characters before “…more”" } },
+    hashtags: { max: 5, recommended: [0, 3], placement: "end of the post, optional" },
+    altText: "supported",
+    style: "Professional but personal, first person. The first two lines carry the point (the rest hides behind “…more”). Short paragraphs with blank lines between. Plain text: Markdown shows as typed. Links are fine.",
+  },
   telegram: {
     mainText: { field: "text", label: "Message", limit: { max: 4_096, mode: "utf16" }, withMediaLimit: { max: 1_024, mode: "utf16", note: "Captions on photos and videos" } },
     hashtags: { max: 5, recommended: [0, 3], placement: "end of the message, optional" },

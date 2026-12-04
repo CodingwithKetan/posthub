@@ -47,7 +47,7 @@ export async function checkAccountHealth(workspaceId: string, accountId: string,
     for (const [k, v] of Object.entries(r.meta ?? {})) set[`platformMeta.${k}`] = v;
     if (r.expiresAt !== undefined) {
       set.tokenExpiresAt = r.expiresAt;
-      // Meta's access can't be renewed without the person signing in again: warn a week ahead.
+      // Meta's and LinkedIn's access can't be renewed without the person signing in again: warn a week ahead.
       if (r.expiresAt && r.expiresAt.getTime() - Date.now() < 7 * 24 * 3600_000) {
         set.status = r.expiresAt.getTime() <= Date.now() ? "expired" : "expiring";
         set.statusReason = r.expiresAt.getTime() <= Date.now() ? "Access has expired. Reconnect to keep publishing." : "Access expires soon. Reconnect to renew it.";

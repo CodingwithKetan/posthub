@@ -54,6 +54,7 @@ export const UTM_DEFAULTS: UtmSettings = {
     telegram: { source: "telegram", medium: "social" },
     whatsapp: { source: "whatsapp", medium: "social" },
     medium: { source: "medium", medium: "social" },
+    linkedin: { source: "linkedin", medium: "social" },
     youtube: { source: "youtube", medium: "social" },
   },
   content: "account",

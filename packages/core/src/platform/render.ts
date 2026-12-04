@@ -253,6 +253,10 @@ function renderPostBase(pkg: unknown, platform: PlatformId, opts: RenderOptions 
     case "telegram":
       format = items.length > 1 ? "album" : vidCount ? "video" : imgCount ? "photo" : "text";
       break;
+    case "linkedin":
+      // One video, or 1–20 images, or a link card, or text. A video can't be mixed with images.
+      format = vidCount ? "video" : imgCount > 1 ? "multi_image" : imgCount === 1 ? "image" : canonicalUrl ? "link" : "text";
+      break;
     case "whatsapp": {
       // The template decides: media goes only into an image or video header.
       const hf = opts.whatsappTemplate?.header?.format;
@@ -274,13 +278,16 @@ function renderPostBase(pkg: unknown, platform: PlatformId, opts: RenderOptions 
   // WhatsApp sends one item, as the template's header: the first image (or video) of the post.
   const waHeader = platform === "whatsapp" && (format === "image" || format === "video") ? items.find((m) => m.type === format) : undefined;
 
+  // LinkedIn posts one video on its own: images next to a video are left out.
+  const linkedinVideo = platform === "linkedin" && format === "video" ? items.find((m) => m.type === "video") : undefined;
+
   const media: RenderedMedia[] = items.map((m) => {
     const id = str(m.id);
     const assetId = str(m.assetId);
     const type = (m.type as RenderedMedia["type"]) ?? "image";
     const width = Number(m.width) || 0;
     const height = Number(m.height) || 0;
-    const target = platform === "whatsapp" && m !== waHeader ? null : targetFor(platform, type, format);
+    const target = (platform === "whatsapp" && m !== waHeader) || (linkedinVideo && m !== linkedinVideo) ? null : targetFor(platform, type, format);
     // A localized alt text is optional; the main one is what must exist, so that's where fixes go.
     const altPointer = `/media/${id}/altText`;
     const localAlt = isPrimary ? "" : str(getAt(pkg, `${loc}/media/${id}/altText`));
@@ -312,7 +319,7 @@ function renderPostBase(pkg: unknown, platform: PlatformId, opts: RenderOptions 
     }
     let alt: RenderedMedia["alt"] = "not_applicable";
     if (type === "image") {
-      if (platform === "facebook") alt = "field";
+      if (platform === "facebook" || platform === "linkedin") alt = "field";
       else if (platform === "instagram") alt = format === "story" ? "unsupported" : "field";
       else if (platform === "medium") alt = "markdown";
       else if (platform === "telegram") alt = setting("appendAltTextToCaption") === true ? "caption" : "unsupported";
@@ -391,6 +398,12 @@ function renderPostBase(pkg: unknown, platform: PlatformId, opts: RenderOptions 
         usesFallbackText: !own.trim(),
         settings: { hashtagPlacement: placement, format: igFormat || null },
       };
+    }
+    case "linkedin": {
+      const own = str(ov("text"));
+      const main = (own.trim() ? own : convertMarkdown(body, "plain")).trim();
+      const text = withLines(main, accountLines(main));
+      return { ...base, text, hashtags: uniqCI(hashtagsIn(text)), link: format === "link" ? canonicalUrl : null, pointers: { text: ovPtr("text") }, usesFallbackText: !own.trim() };
     }
     case "telegram": {
       const own = str(ov("text"));

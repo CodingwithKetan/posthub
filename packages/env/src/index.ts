@@ -65,6 +65,19 @@ export const EnvSchema = z.object({
   GOOGLE_TOKEN_BASE: z.url().default("https://oauth2.googleapis.com"),
   YOUTUBE_API_BASE: z.url().default("https://www.googleapis.com"),
 
+  // LinkedIn. Without a client id and secret "Continue with LinkedIn" explains what to set.
+  // LINKEDIN_PAGES: the app has LinkedIn's Community Management API, so sign-in also asks for the
+  // Company Pages the person administers. Without it only the person's own profile is offered.
+  LINKEDIN_CLIENT_ID: z.string().regex(/^[A-Za-z0-9]{8,30}$/, "the Client ID from the app's Auth tab").optional(),
+  LINKEDIN_CLIENT_SECRET: z.string().min(10, "the Primary Client Secret from the app's Auth tab").optional(),
+  LINKEDIN_PAGES: bool.default(false),
+  // The Marketing API version sent with every call (YYYYMM). LinkedIn supports each for a year.
+  LINKEDIN_VERSION: z.string().regex(/^20\d{4}$/, "like 202611").default("202611"),
+  // Change these only for the test double (scripts/fake-linkedin.mjs).
+  LINKEDIN_AUTH_BASE: z.url().default("https://www.linkedin.com"),
+  LINKEDIN_TOKEN_BASE: z.url().default("https://www.linkedin.com"),
+  LINKEDIN_API_BASE: z.url().default("https://api.linkedin.com"),
+
   // WhatsApp Cloud API. Tokens are pasted per business number in the app; these are server-wide.
   // The webhook (delivery receipts, STOP replies) needs a verify token you make up, and the
   // App Secret of the Meta app the WhatsApp number belongs to (falls back to META_APP_SECRET).

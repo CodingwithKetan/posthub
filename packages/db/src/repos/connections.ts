@@ -7,11 +7,13 @@ import { PendingConnection, QuotaUsage } from "../models";
 const aad = (id: Types.ObjectId | string) => `pending-connection:${String(id)}`;
 const TTL_MS = 15 * 60_000;
 
+export type PendingProvider = "meta" | "linkedin";
+
 /** Keep a platform's sign-in result for the person to pick accounts from. Returns its id. */
 export async function createPendingConnection(input: {
   workspaceId: string;
   userId: string;
-  provider: "meta";
+  provider: PendingProvider;
   choices: Array<Record<string, unknown>>;
   secret: Record<string, unknown>;
 }): Promise<string> {
@@ -29,20 +31,33 @@ export async function createPendingConnection(input: {
   return String(_id);
 }
 
-/** The choices, for the person who signed in, in the workspace they signed in from. */
-export async function getPendingConnection(workspaceId: string, userId: string, id: string): Promise<{ id: string; provider: "meta"; choices: Array<Record<string, unknown>>; expiresAt: string }> {
+/**
+ * The choices, for the person who signed in, in the workspace they signed in from. `provider`
+ * (default "meta") keeps one platform's sign-in from being used on another's page.
+ */
+export async function getPendingConnection(
+  workspaceId: string,
+  userId: string,
+  id: string,
+  provider: PendingProvider = "meta",
+): Promise<{ id: string; provider: PendingProvider; choices: Array<Record<string, unknown>>; expiresAt: string }> {
   await connectDb();
   if (!Types.ObjectId.isValid(id)) throw notFound("Sign-in");
-  const p = await PendingConnection.findOne({ _id: id, workspaceId, userId, expiresAt: { $gt: new Date() } }).lean();
+  const p = await PendingConnection.findOne({ _id: id, workspaceId, userId, provider, expiresAt: { $gt: new Date() } }).lean();
   if (!p) throw notFound("Sign-in");
   return { id: String(p._id), provider: p.provider, choices: p.choices, expiresAt: p.expiresAt.toISOString() };
 }
 
 /** Take the sealed secret out, once: the pending sign-in is deleted. For server code only. */
-export async function consumePendingConnection<T = Record<string, unknown>>(workspaceId: string, userId: string, id: string): Promise<{ choices: Array<Record<string, unknown>>; secret: T }> {
+export async function consumePendingConnection<T = Record<string, unknown>>(
+  workspaceId: string,
+  userId: string,
+  id: string,
+  provider: PendingProvider = "meta",
+): Promise<{ choices: Array<Record<string, unknown>>; secret: T }> {
   await connectDb();
   if (!Types.ObjectId.isValid(id)) throw notFound("Sign-in");
-  const p = await PendingConnection.findOneAndDelete({ _id: id, workspaceId, userId, expiresAt: { $gt: new Date() } }).select("+sealed").lean();
+  const p = await PendingConnection.findOneAndDelete({ _id: id, workspaceId, userId, provider, expiresAt: { $gt: new Date() } }).select("+sealed").lean();
   if (!p) throw notFound("Sign-in");
   return { choices: p.choices, secret: getKeyring().decryptJson<T>(p.sealed, aad(p._id)) };
 }

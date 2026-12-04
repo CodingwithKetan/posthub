@@ -15,6 +15,7 @@ import {
   Music2,
   Phone,
   Play,
+  Repeat2,
   Reply,
   Send,
   Share2,
@@ -59,14 +60,15 @@ const duration = (s?: number) => {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 };
 
-function Media({ m, assets, aspect, fit = "cover", className, rounded }: { m: RenderedMedia; assets: PreviewProps["assets"]; aspect?: number; fit?: "cover" | "contain"; className?: string; rounded?: string }) {
+/** `tile`: a cell of a platform's own photo grid, which the platform crops, so it always fills. */
+function Media({ m, assets, aspect, fit = "cover", className, rounded, tile }: { m: RenderedMedia; assets: PreviewProps["assets"]; aspect?: number; fit?: "cover" | "contain"; className?: string; rounded?: string; tile?: boolean }) {
   const { src, exact } = mediaSrc(m, assets);
   const ratio = aspect ?? shapeOf(m);
   return (
     <div className={cn("relative w-full overflow-hidden bg-[#e9ebee]", fit === "contain" && "bg-black", rounded, className)} style={{ aspectRatio: String(ratio) }}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element -- authenticated media preview
-        <img src={src} alt={m.type === "image" ? m.altText : ""} className={cn("absolute inset-0 size-full", exact ? "object-contain" : fit === "contain" ? "object-contain" : "object-cover")} />
+        <img src={src} alt={m.type === "image" ? m.altText : ""} className={cn("absolute inset-0 size-full", tile ? "object-cover" : exact ? "object-contain" : fit === "contain" ? "object-contain" : "object-cover")} />
       ) : (
         <span className="absolute inset-0 grid place-items-center text-xs text-white/70">Preparing…</span>
       )}
@@ -96,7 +98,7 @@ function Avatar({ name, size = 40, ring, square, color = "#2b59ff" }: { name: st
 }
 
 /** Text cut where the platform cuts it, with the platform's "more" link. */
-function Truncated({ text, limit, more, render, lines }: { text: string; limit: number; more: string; render: (s: string) => ReactNode; lines?: number }) {
+function Truncated({ text, limit, more, render, lines, spaced }: { text: string; limit: number; more: string; render: (s: string) => ReactNode; lines?: number; spaced?: boolean }) {
   const [open, setOpen] = useState(false);
   const cut = !open && graphemeLength(text) > limit;
   const lineCut = !open && lines !== undefined && text.split("\n").length > lines;
@@ -106,6 +108,7 @@ function Truncated({ text, limit, more, render, lines }: { text: string; limit: 
   return (
     <>
       {render(shown.trimEnd())}
+      {spaced && " "}
       <button type="button" onClick={() => setOpen(true)} className="font-semibold text-[#65676b] hover:underline">
         {more}
       </button>
@@ -165,6 +168,75 @@ function FacebookPreview({ post, brand, assets, link }: PreviewProps) {
           const I = Icon as typeof ThumbsUp;
           return (
             <span key={label as string} className="flex items-center justify-center gap-1.5 rounded py-1.5">
+              <I className="size-[18px]" aria-hidden />
+              {label as string}
+            </span>
+          );
+        })}
+      </div>
+    </Frame>
+  );
+}
+
+// ---------- LinkedIn ----------
+function LinkedInPreview({ post, brand, assets, link }: PreviewProps) {
+  const imgs = post.media.filter((m) => m.target);
+  const muted = "text-[rgba(0,0,0,0.6)]";
+  return (
+    <Frame label="LinkedIn post preview" className="font-[system-ui] text-[rgba(0,0,0,0.9)]">
+      <div className="flex items-start gap-2 px-3 pt-3">
+        <Avatar name={brand} size={48} color="#0a66c2" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="truncate text-[14px] font-semibold">{brand}</p>
+          <p className={cn("text-[12px]", muted)}>Your audience</p>
+          <p className={cn("flex items-center gap-1 text-[12px]", muted)}>
+            Now · <Globe className="size-3" aria-label="Anyone" />
+          </p>
+        </div>
+        <MoreHorizontal className={cn("size-5", muted)} aria-hidden />
+      </div>
+      {post.text && (
+        <div className="px-3 pt-2 pb-2 text-[14px] leading-[1.42]">
+          <Truncated text={post.text} limit={210} lines={3} more="…more" spaced render={(s) => <SocialText text={s} linkClass="font-semibold text-[#0a66c2]" />} />
+        </div>
+      )}
+      {imgs.length === 1 && <Media m={imgs[0]!} assets={assets} aspect={imgs[0]!.type === "video" ? Math.max(0.8, Math.min(16 / 9, shapeOf(imgs[0]!))) : Math.max(0.8, Math.min(1.91, shapeOf(imgs[0]!)))} />}
+      {imgs.length > 1 && (
+        <div className="grid gap-0.5">
+          {imgs.length > 2 && <Media m={imgs[0]!} assets={assets} aspect={1.5} tile />}
+          <div className={cn("grid gap-0.5", imgs.length <= 3 ? "grid-cols-2" : "grid-cols-3")}>
+            {(imgs.length === 2 ? imgs : imgs.slice(1, 4)).map((m, i) => (
+              <div key={m.id} className="relative">
+                <Media m={m} assets={assets} aspect={1} tile />
+                {i === 2 && imgs.length > 4 && <span className="absolute inset-0 grid place-items-center bg-black/45 text-2xl font-semibold text-white">+{imgs.length - 4}</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {imgs.length === 0 && post.link && (
+        <div className="mx-3 mb-2 overflow-hidden rounded-lg border border-[#e0dfdc]">
+          {link?.image && (
+            // eslint-disable-next-line @next/next/no-img-element -- remote Open Graph image, as LinkedIn would show it
+            <img src={link.image} alt="" referrerPolicy="no-referrer" className="aspect-[1.91] w-full object-cover" />
+          )}
+          <div className="bg-[#eef3f8] px-3 py-2 leading-tight">
+            <p className="line-clamp-2 text-[14px] font-semibold">{link?.title || post.link}</p>
+            <p className={cn("mt-0.5 text-[12px]", muted)}>{link?.domain ?? new URL(post.link).hostname}</p>
+          </div>
+        </div>
+      )}
+      <div className={cn("mx-3 border-b border-[#e8e8e8] py-1.5 text-[12px]", muted)}>Be the first to react</div>
+      <div className={cn("grid grid-cols-4 px-1 py-1 text-[13px] font-semibold", muted)}>
+        {[
+          [ThumbsUp, "Like"],
+          [MessageCircle, "Comment"],
+          [Repeat2, "Repost"],
+          [Send, "Send"],
+        ].map(([Icon, label]) => {
+          const I = Icon as typeof ThumbsUp;
+          return (
+            <span key={label as string} className="flex flex-col items-center gap-0.5 rounded py-1.5 sm:flex-row sm:justify-center sm:gap-1.5">
               <I className="size-[18px]" aria-hidden />
               {label as string}
             </span>
@@ -496,6 +568,8 @@ export function PostPreview(props: PreviewProps) {
       return <FacebookPreview {...props} />;
     case "instagram":
       return <InstagramPreview {...props} />;
+    case "linkedin":
+      return <LinkedInPreview {...props} />;
     case "telegram":
       return <TelegramPreview {...props} />;
     case "whatsapp":

@@ -142,6 +142,26 @@ export async function saveRefreshedTokens(workspaceId: string, accountId: string
   if (r.matchedCount === 0) throw notFound("Account");
 }
 
+/**
+ * Accounts that share one LinkedIn member's sign-in (their profile and the Pages added with it).
+ * Reconnecting any of them renews all, since they hold the same token.
+ */
+export async function linkedinAccountsOfMember(workspaceId: string, memberId: string): Promise<Array<{ id: string; status: AccountStatus }>> {
+  await connectDb();
+  const rows = await Account.find({ workspaceId, platform: "linkedin", "platformMeta.memberId": memberId }, { _id: 1, status: 1 }).lean();
+  return rows.map((r) => ({ id: String(r._id), status: r.status }));
+}
+
+/** New access for an account that was signed in again through another account (see above). Clears an expiry warning. */
+export async function renewAccountAccess(workspaceId: string, actorId: string, accountId: string, tokens: Record<string, unknown>, tokenExpiresAt: Date | null): Promise<void> {
+  await connectDb();
+  const set: Record<string, unknown> = { encryptedTokens: getKeyring().encryptJson(tokens, tokensAad(new Types.ObjectId(accountId))), tokenExpiresAt };
+  // Only an expiry warning is cleared; any other problem (a lost Page role) stays until it's checked again.
+  await Account.updateOne({ _id: accountId, workspaceId, status: { $in: ["expiring", "expired"] } }, { $set: { ...set, status: "active", statusReason: null } });
+  await Account.updateOne({ _id: accountId, workspaceId }, { $set: set });
+  await recordAudit({ workspaceId, actorId, action: "account.reconnect", targetType: "account", targetId: accountId, meta: { platform: "linkedin", via: "shared sign-in" } });
+}
+
 export async function deleteAccount(workspaceId: string, actorId: string, accountId: string): Promise<void> {
   if (!Types.ObjectId.isValid(accountId)) throw notFound("Account");
   await connectDb();

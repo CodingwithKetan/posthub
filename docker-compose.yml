@@ -71,6 +71,13 @@ services:
       WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       MEDIUM_API_BASE: ${MEDIUM_API_BASE:-https://api.medium.com/v1}
+      LINKEDIN_CLIENT_ID: ${LINKEDIN_CLIENT_ID:-}
+      LINKEDIN_CLIENT_SECRET: ${LINKEDIN_CLIENT_SECRET:-}
+      LINKEDIN_PAGES: ${LINKEDIN_PAGES:-false}
+      LINKEDIN_VERSION: ${LINKEDIN_VERSION:-202611}
+      LINKEDIN_AUTH_BASE: ${LINKEDIN_AUTH_BASE:-https://www.linkedin.com}
+      LINKEDIN_TOKEN_BASE: ${LINKEDIN_TOKEN_BASE:-https://www.linkedin.com}
+      LINKEDIN_API_BASE: ${LINKEDIN_API_BASE:-https://api.linkedin.com}
       # The quick tunnel's address is read from here when the tunnel profile is running.
       MEDIA_TUNNEL_METRICS_URL: http://tunnel:2000
       # A fixed public address for media instead (empty: the tunnel, else APP_URL).
@@ -116,6 +123,13 @@ services:
       WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       MEDIUM_API_BASE: ${MEDIUM_API_BASE:-https://api.medium.com/v1}
+      LINKEDIN_CLIENT_ID: ${LINKEDIN_CLIENT_ID:-}
+      LINKEDIN_CLIENT_SECRET: ${LINKEDIN_CLIENT_SECRET:-}
+      LINKEDIN_PAGES: ${LINKEDIN_PAGES:-false}
+      LINKEDIN_VERSION: ${LINKEDIN_VERSION:-202611}
+      LINKEDIN_AUTH_BASE: ${LINKEDIN_AUTH_BASE:-https://www.linkedin.com}
+      LINKEDIN_TOKEN_BASE: ${LINKEDIN_TOKEN_BASE:-https://www.linkedin.com}
+      LINKEDIN_API_BASE: ${LINKEDIN_API_BASE:-https://api.linkedin.com}
       # The quick tunnel's address is read from here when the tunnel profile is running.
       MEDIA_TUNNEL_METRICS_URL: http://tunnel:2000
       # A fixed public address for media instead (empty: the tunnel, else APP_URL).

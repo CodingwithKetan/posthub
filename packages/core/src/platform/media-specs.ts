@@ -9,7 +9,9 @@ import type { PlatformId } from "../platforms";
  * 4:5–1.91:1, width 320–1440; Reels 3 s–15 min, ≤300 MB, ≤1920 px, 23–60 fps; Stories video
  * ≤60 s, ≤100 MB; carousels ≤10), Telegram Bot API (photo ≤10 MB, width+height ≤10000,
  * ratio ≤20; uploads ≤50 MB), WhatsApp Cloud API (image JPEG/PNG ≤5 MB; video MP4 H.264+AAC
- * ≤16 MB), YouTube Data API (≤256 GB, ≤12 h). Facebook and Medium numbers are conservative.
+ * ≤16 MB), YouTube Data API (≤256 GB, ≤12 h), LinkedIn Images and Videos APIs (JPG/PNG/GIF under
+ * 36,152,320 pixels; MP4, 3 s–30 min, 75 KB–500 MB). Facebook, Medium and LinkedIn's image byte
+ * limit (not published) are conservative.
  */
 export type ImageFormat = "jpeg" | "png" | "gif" | "webp";
 
@@ -89,6 +91,8 @@ export const MEDIA_TARGETS = {
   "telegram.video": { kind: "video", label: "Telegram video", maxBytes: 50 * MB, maxSec: 6 * 3600, maxLongSide: 1920, maxFps: 60, maxVideoKbps: 4000, audioKbps: 128 },
   "whatsapp.image": { kind: "image", label: "WhatsApp image", formats: ["jpeg", "png"], maxBytes: 5 * MB, maxLongSide: 2048 },
   "whatsapp.video": { kind: "video", label: "WhatsApp video", maxBytes: 16 * MB, maxSec: 30 * 60, maxLongSide: 1280, maxFps: 30, maxVideoKbps: 2500, audioKbps: 96 },
+  "linkedin.image": { kind: "image", label: "LinkedIn image", formats: ["jpeg", "png", "gif"], maxBytes: 10 * MB, maxLongSide: 4096 },
+  "linkedin.video": { kind: "video", label: "LinkedIn video", maxBytes: 500 * MB, minSec: 3, maxSec: 30 * 60, maxLongSide: 1920, maxFps: 60, maxVideoKbps: 8000, audioKbps: 128 },
   "medium.image": { kind: "image", label: "Medium image", formats: ["jpeg", "png", "gif"], maxBytes: 25 * MB, maxLongSide: 2800 },
   // Custom thumbnail: 1280×720 (16:9), JPEG or PNG, at most 2 MB (the limit for every category).
   "youtube.thumbnail": { kind: "image", label: "YouTube thumbnail", formats: ["jpeg", "png"], maxBytes: 2 * MB, maxLongSide: 1280, minWidth: 640, aspect: { min: 16 / 9, max: 16 / 9 } },
@@ -111,6 +115,8 @@ export function targetFor(platform: PlatformId, type: "image" | "video" | "docum
       return video ? "instagram.reel" : "instagram.image";
     case "telegram":
       return video ? "telegram.video" : "telegram.photo";
+    case "linkedin":
+      return video ? "linkedin.video" : "linkedin.image";
     case "whatsapp":
       return video ? "whatsapp.video" : "whatsapp.image";
     case "medium":

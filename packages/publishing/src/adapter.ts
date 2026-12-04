@@ -63,6 +63,33 @@ export type AdapterContext = {
   whatsapp?: { config: WhatsAppConfig; store?: WhatsAppStore };
   /** Medium API settings. */
   medium?: { apiBase: string };
+  /** LinkedIn settings. */
+  linkedin?: LinkedInConfig;
+  /**
+   * A link's Open Graph preview and the image it names, fetched with SSRF guards (net/safe-fetch).
+   * LinkedIn builds no link card itself, so its adapter reads them when posting.
+   */
+  linkPreview?: (url: string) => Promise<{ title: string; description: string; image: string | null }>;
+  fetchImage?: (url: string) => Promise<{ bytes: Buffer; mimeType: string }>;
+};
+
+export type LinkedInConfig = {
+  /** Where the browser signs in (www.linkedin.com). */
+  authBase: string;
+  /** The token endpoint's host (www.linkedin.com). */
+  tokenBase: string;
+  /** The REST API (api.linkedin.com). */
+  apiBase: string;
+  /** LinkedIn-Version header, YYYYMM. */
+  version: string;
+  clientId?: string;
+  clientSecret?: string;
+  /** The app has the Community Management API: also offer Company Pages. */
+  pages: boolean;
+  /** Overrides the scopes asked for (rarely needed). */
+  scopes?: string[];
+  /** Video upload: how long one attempt uploads before handing the worker back. Tests make it small. */
+  uploadSliceMs?: number;
 };
 
 export type WhatsAppConfig = { apiBase: string; version: string };

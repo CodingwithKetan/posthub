@@ -24,6 +24,7 @@ const acct = (id: string, over: Partial<AccountDTO> = {}): AccountDTO => ({
   postingWindows: [],
   dailyCap: null,
   isSample: false,
+  linkedinKind: null,
   utm: null,
   createdAt: new Date().toISOString(),
   ...over,

@@ -416,9 +416,9 @@ export function Composer({
     return null;
   }
 
-  // Link preview for the brief's link (Facebook, Telegram and WhatsApp show one).
+  // Link preview for the brief's link (Facebook, LinkedIn, Telegram and WhatsApp show one).
   const linkUrl = (core.canonicalUrl ?? "").trim();
-  const wantsLink = /^https?:\/\/\S+\.\S+/.test(linkUrl) && platforms.some((p) => p === "facebook" || p === "telegram" || p === "whatsapp");
+  const wantsLink = /^https?:\/\/\S+\.\S+/.test(linkUrl) && platforms.some((p) => p === "facebook" || p === "linkedin" || p === "telegram" || p === "whatsapp");
   useEffect(() => {
     if (!wantsLink) return;
     if (link.url === linkUrl) return;

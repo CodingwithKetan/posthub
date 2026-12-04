@@ -1,4 +1,4 @@
-export const PLATFORMS = ["telegram", "facebook", "instagram", "youtube", "whatsapp", "medium"] as const;
+export const PLATFORMS = ["telegram", "facebook", "instagram", "linkedin", "youtube", "whatsapp", "medium"] as const;
 export type PlatformId = (typeof PLATFORMS)[number];
 
 export type PlatformInfo = {
@@ -34,6 +34,13 @@ export const PLATFORM_INFO: Record<PlatformId, PlatformInfo> = {
     constraint: "Needs a Business or Creator account linked to a Facebook Page.",
     availableInPhase: 5,
   },
+  linkedin: {
+    id: "linkedin",
+    name: "LinkedIn",
+    accountNoun: ["profile or Page", "profiles and Pages"],
+    constraint: "Sign in again every 60 days to keep posting; one sign-in renews the profile and its Pages. Company Pages need LinkedIn to approve the app for its Community Management API.",
+    availableInPhase: 9,
+  },
   youtube: {
     id: "youtube",
     name: "YouTube",
@@ -60,5 +67,5 @@ export const PLATFORM_INFO: Record<PlatformId, PlatformInfo> = {
 export const platformName = (id: PlatformId) => PLATFORM_INFO[id].name;
 
 /** The build phase this code is at: platforms from earlier phases can be connected and published to. */
-export const CURRENT_PHASE = 7;
+export const CURRENT_PHASE = 9;
 export const LIVE_PLATFORMS: readonly PlatformId[] = PLATFORMS.filter((p) => PLATFORM_INFO[p].availableInPhase <= CURRENT_PHASE);

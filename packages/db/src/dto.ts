@@ -31,6 +31,8 @@ export type AccountDTO = {
   dailyCap: number | null;
   utm: AccountUtm | null;
   isSample: boolean;
+  /** LinkedIn: a member's profile or a Company Page. Null on other platforms. */
+  linkedinKind: "person" | "organization" | null;
   createdAt: string;
 };
 
@@ -57,6 +59,7 @@ export function toAccountDTO(a: IAccount): AccountDTO {
     dailyCap: a.dailyCap ?? null,
     utm: a.utm ? { off: !!a.utm.off, source: a.utm.source ?? "", medium: a.utm.medium ?? "", content: a.utm.content ?? "" } : null,
     isSample: a.platformMeta?.sample === true,
+    linkedinKind: a.platform === "linkedin" ? (a.platformMeta?.kind === "organization" ? "organization" : "person") : null,
     createdAt: a.createdAt.toISOString(),
   };
 }

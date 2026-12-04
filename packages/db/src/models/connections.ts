@@ -4,7 +4,7 @@ const define = <T>(name: string, schema: Schema<T>): Model<T> =>
   (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, schema);
 
 /**
- * A sign-in that came back from a platform (Meta) and is waiting for the person to pick which
+ * A sign-in that came back from a platform (Meta, LinkedIn) and is waiting for the person to pick which
  * accounts to add. The choices are plain; the tokens are sealed. Deleted by a TTL index after
  * 15 minutes, or as soon as it's used.
  */
@@ -12,7 +12,7 @@ export interface IPendingConnection {
   _id: Types.ObjectId;
   workspaceId: Types.ObjectId;
   userId: Types.ObjectId;
-  provider: "meta";
+  provider: "meta" | "linkedin";
   /** What can be added, without any token. */
   choices: Array<Record<string, unknown>>;
   sealed: string;
@@ -23,7 +23,7 @@ const PendingConnectionSchema = new Schema<IPendingConnection>(
   {
     workspaceId: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    provider: { type: String, enum: ["meta"], required: true },
+    provider: { type: String, enum: ["meta", "linkedin"], required: true },
     choices: { type: Schema.Types.Mixed, default: [] },
     sealed: { type: String, required: true, select: false },
     expiresAt: { type: Date, required: true },

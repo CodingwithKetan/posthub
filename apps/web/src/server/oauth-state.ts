@@ -3,12 +3,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { getEnv } from "@posthub/env";
 
 /**
- * The state that ties a provider's answer (Facebook, Google) to the browser and workspace that
+ * The state that ties a provider's answer (Facebook, Google, LinkedIn) to the browser and workspace that
  * asked. It lives in an httpOnly cookie for 10 minutes, scoped to that provider's OAuth paths; the
  * callback refuses an answer whose state doesn't match. SameSite=Lax: the provider sends the
  * person back with a top-level GET, which carries Lax cookies.
  */
-export type OAuthProvider = "meta" | "google";
+export type OAuthProvider = "meta" | "google" | "linkedin";
 
 export const stateCookieName = (p: OAuthProvider) => `ph_${p}_oauth`;
 

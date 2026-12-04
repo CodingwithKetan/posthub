@@ -1,0 +1,21 @@
+{
+  "name": "@posthub/publishing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@posthub/core": "workspace:*",
+    "@posthub/db": "workspace:*",
+    "@posthub/env": "workspace:*",
+    "@posthub/log": "workspace:*",
+    "@posthub/media": "workspace:*",
+    "bullmq": "^6.7.12",
+    "ioredis": "^6.1.1"
+  }
+}

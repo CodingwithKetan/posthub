@@ -1,0 +1,17 @@
+{
+  "name": "@posthub/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "seed:dev": "tsx --env-file=../../.env src/seed-dev.ts"
+  },
+  "dependencies": {
+    "@posthub/core": "workspace:*",
+    "@posthub/crypto": "workspace:*",
+    "@posthub/log": "workspace:*",
+    "mongoose": "^9.13.2"
+  }
+}

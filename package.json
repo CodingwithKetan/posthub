@@ -1,0 +1,38 @@
+{
+  "name": "posthub",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @posthub/web --filter @posthub/worker dev",
+    "dev:web": "pnpm --filter @posthub/web dev",
+    "dev:worker": "pnpm --filter @posthub/worker dev",
+    "build": "pnpm --filter @posthub/web build",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:int": "vitest run --project integration",
+    "infra:up": "docker compose up -d mongo redis",
+    "infra:down": "docker compose down",
+    "seed:dev": "pnpm --filter @posthub/db seed:dev",
+    "gen:key": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\"",
+    "test:all": "vitest run",
+    "test:smoke": "bash scripts/smoke.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp",
+      "unrs-resolver"
+    ]
+  }
+}

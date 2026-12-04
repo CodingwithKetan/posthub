@@ -1,0 +1,20 @@
+{
+  "name": "@posthub/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@posthub/core": "workspace:*",
+    "@posthub/log": "workspace:*",
+    "openai": "^7.69.0",
+    "zod": "^4.6.7"
+  }
+}

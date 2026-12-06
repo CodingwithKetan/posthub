@@ -16,6 +16,33 @@ One dashboard to write (or AI-draft) a post once, check it against each platform
 
 All seven platforms publish. WhatsApp sends approved templates to opted-in contacts (no Channels or Status: there is no official API). Medium posts through the API for profiles that still have a token, and otherwise hands you the story to paste.
 
+## Screenshots
+
+Sample data for a café; the accounts and the group are test doubles.
+
+**Dashboard:** what needs you, what goes out next, and AI spend.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+**Composer:** one post, edited per platform, with a live preview and the checks it must pass.
+
+![Composer with the Instagram preview](docs/screenshots/composer.png)
+
+**Calendar:** everything planned and sent; drag a post to move it.
+
+![Calendar](docs/screenshots/calendar.png)
+
+<table>
+  <tr>
+    <td width="50%"><b>Approvals</b>: read the preview, approve or send back.<br><img src="docs/screenshots/approvals.png" alt="Approvals queue"></td>
+    <td width="50%"><b>A post</b>: each account's status, the spread, approval and comments.<br><img src="docs/screenshots/post.png" alt="Scheduled post page"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Accounts</b> on every platform, with their health and labels.<br><img src="docs/screenshots/accounts.png" alt="Accounts"></td>
+    <td width="50%"><b>Group members</b> of your own Telegram groups, for owners.<br><img src="docs/screenshots/group-members.png" alt="Telegram group members"></td>
+  </tr>
+</table>
+
 ## Run it locally
 
 Needs Node 24+, Docker, and pnpm 10 (`npm i -g pnpm@10`; Node 25+ no longer ships corepack). Video processing needs ffmpeg on the machine running the worker (`brew install ffmpeg`); the Docker worker image includes it. Without it, photos still work and uploaded videos show a clear error.

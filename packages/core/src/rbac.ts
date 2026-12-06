@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   "post:approve",
   "ai:use",
   "contact:manage", // WhatsApp contacts and lists: phone numbers, opt-ins
+  "audience:read", // member lists of the workspace's own Telegram groups (names, @usernames)
   "settings:ai", // AI connections and prompt templates
   "audit:read",
 ] as const;

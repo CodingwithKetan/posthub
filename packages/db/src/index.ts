@@ -1,6 +1,7 @@
 export { connectDb, disconnectDb, pingDb, withTransaction, isDuplicateKeyError } from "./connection";
 export * from "./dto";
 export * from "./repos/accounts";
+export * from "./repos/members";
 export * from "./repos/groups";
 export * from "./repos/users";
 export * from "./repos/workspaces";

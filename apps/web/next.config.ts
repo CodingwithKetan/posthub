@@ -17,7 +17,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   // Workspace packages ship TypeScript source.
   transpilePackages: ["@posthub/ai", "@posthub/core", "@posthub/db", "@posthub/crypto", "@posthub/env", "@posthub/log", "@posthub/media", "@posthub/publishing"],
-  serverExternalPackages: ["mongoose", "pino", "ioredis", "sharp", "bullmq"],
+  serverExternalPackages: ["mongoose", "pino", "ioredis", "sharp", "bullmq", "teleproto"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

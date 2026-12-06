@@ -247,3 +247,4 @@ export * from "./ai";
 export * from "./publishing";
 export * from "./connections";
 export * from "./contacts";
+export * from "./members";

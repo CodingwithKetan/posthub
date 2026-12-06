@@ -3,7 +3,7 @@ import { conflict, invalid, notFound, type AccountSettingsInput, type AccountSta
 import { getKeyring } from "@posthub/crypto";
 import { connectDb, isDuplicateKeyError } from "../connection";
 import { toAccountDTO, type AccountDTO } from "../dto";
-import { Account, AccountGroup } from "../models";
+import { Account, AccountGroup, TelegramMember } from "../models";
 import { recordAudit } from "./audit";
 
 const tokensAad = (accountId: Types.ObjectId | string) => `account-tokens:${String(accountId)}`;
@@ -168,6 +168,8 @@ export async function deleteAccount(workspaceId: string, actorId: string, accoun
   const res = await Account.deleteOne({ _id: accountId, workspaceId });
   if (res.deletedCount === 0) throw notFound("Account");
   await AccountGroup.updateMany({ workspaceId }, { $pull: { accountIds: new Types.ObjectId(accountId) } });
+  // A group's member list goes with it.
+  await TelegramMember.deleteMany({ workspaceId, accountId: new Types.ObjectId(accountId) });
   await recordAudit({ workspaceId, actorId, action: "account.disconnect", targetType: "account", targetId: accountId });
 }
 

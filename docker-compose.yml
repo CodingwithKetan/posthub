@@ -50,6 +50,9 @@ services:
       STORAGE_LOCAL_DIR: /data/media
       # Real Bot API unless the shell overrides it (scripts/smoke.sh points it at the test double).
       TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_MEMBERS_FAKE_BASE: ${TELEGRAM_MEMBERS_FAKE_BASE:-}
       # Real Meta APIs unless the shell overrides them (the test double: scripts/fake-meta.mjs).
       # The app id and secret come from .env, or the shell for the smoke test.
       META_APP_ID: ${META_APP_ID:-}
@@ -102,6 +105,9 @@ services:
       STORAGE_LOCAL_DIR: /data/media
       # Real Bot API unless the shell overrides it (scripts/smoke.sh points it at the test double).
       TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_MEMBERS_FAKE_BASE: ${TELEGRAM_MEMBERS_FAKE_BASE:-}
       # Real Meta APIs unless the shell overrides them (the test double: scripts/fake-meta.mjs).
       # The app id and secret come from .env, or the shell for the smoke test.
       META_APP_ID: ${META_APP_ID:-}

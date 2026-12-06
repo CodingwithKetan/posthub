@@ -6,6 +6,7 @@
 # node scripts/fake-whatsapp.mjs and node scripts/fake-medium.mjs (WhatsApp and Medium checks).
 # Phase 8 (calendar moves, comments, approvals, UTM) reuses the fake Telegram channels.
 # Phase 9: FAKE_LI_PART_BYTES=100000 node scripts/fake-linkedin.mjs (LinkedIn checks).
+# Phase 10 (group members) reuses the fake Telegram server; start the app with TELEGRAM_MEMBERS_FAKE_BASE.
 # Clears rate-limit counters first so repeated runs are not throttled.
 set -u
 BASE=${BASE:-http://localhost:3000}
@@ -1076,6 +1077,93 @@ else
     if [ "$BASE" = "http://localhost:3000" ]; then
       check "LinkedIn tokens never reach the logs" "$( (docker logs posthub-web-1; docker logs posthub-worker-1) 2>&1 | grep -c 'AQV[A-Za-z0-9]\{20\}\|AQX[A-Za-z0-9]\{20\}')" "0"
     fi
+  fi
+fi
+
+echo "Telegram group members (Phase 10; fake Telegram, app started with TELEGRAM_MEMBERS_FAKE_BASE pointing at it)"
+docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
+membersof() { curl -s -b ${3:-$DIR/owner} "$BASE/api/accounts/$1/members${2:+?$2}"; }
+readmembers() { curl -s -b ${2:-$DIR/owner} "${J[@]}" -X POST "$BASE/api/accounts/$1/members"; }
+waitread() { # accountId → the list once the read has finished or failed
+  local R; for i in $(seq 1 30); do R=$(membersof $1); [ "$(jq -r '.state.status' <<<"$R")" != "reading" ] && break; sleep 1; done; echo "$R"
+}
+if ! curl -s -o /dev/null "$FAKE_TG/sent"; then
+  echo "  skip  fake Telegram server not running on :11600"
+elif [ "$(code "$FAKE_TG/member-reads")" != "200" ]; then
+  echo "  skip  the fake Telegram server is too old for member lists: restart it"
+else
+  S=$RANDOM
+  GOK=$(idof "$(tgconnect "$TGTOKEN" "@group_kulhad_$S")")
+  GBIG=$(idof "$(tgconnect "$TGTOKEN" "@groupbig_$S")")
+  GNA=$(idof "$(tgconnect "$TGTOKEN" "@groupnotadmin_$S")")
+  GFL=$(idof "$(tgconnect "$TGTOKEN" "@groupflood_$S")")
+  GBASIC=$(idof "$(tgconnect "$TGTOKEN" "@basicgroup_family_$S")")
+  GCH=$(idof "$(tgconnect "$TGTOKEN" "@smoke_members_channel_$S")")
+  R=$(membersof $GOK)
+  if [ "$(jq -r '.error.code // empty' <<<"$R")" != "" ] || [ ${#GOK} -ne 24 ]; then
+    echo "  skip  couldn't connect the fake groups: ${R:0:200}"
+  else
+    check "a group that was never read has an empty list" "$(jq -r '"\(.members | length) \(.state)"' <<<"$R")" "0 null"
+    check "an editor can't see a group's members" "$(code -b $DIR/ed "$BASE/api/accounts/$GOK/members")" "403"
+    check "…or read them" "$(code -b $DIR/ed "${J[@]}" -X POST "$BASE/api/accounts/$GOK/members")" "403"
+    has "…and the page says why" "$(curl -s -b $DIR/ed "$BASE/accounts/$GOK/members")" "Only workspace owners can see a group"
+    if [ -f $DIR/other ]; then
+      check "another workspace can't see them" "$(code -b $DIR/other "$BASE/api/accounts/$GOK/members")" "404"
+    fi
+    has "a channel has no member list" "$(readmembers $GCH)" "only for Telegram groups"
+    R=$(readmembers $GOK)
+    if grep -q "aren’t set up" <<<"$R"; then
+      echo "  skip  the app isn't reading members from the fake (set TELEGRAM_MEMBERS_FAKE_BASE=http://host.docker.internal:11600)"
+    else
+      check "Read members starts a read" "$(jq -r .started <<<"$R")" "true"
+      R=$(waitread $GOK)
+      check "…the whole group is listed: 12 people and the bot" "$(jq -r '"\(.state.status) \(.state.count) \(.matching)"' <<<"$R")" "done 13 13"
+      check "…owner first, then admins (the bot is one)" "$(jq -r '[.members[0:4][] | .role] | join(",")' <<<"$R")" "creator,admin,admin,admin"
+      check "…roles counted" "$(jq -c .roles <<<"$R")" '{"creator":1,"admin":3,"member":9,"restricted":0}'
+      check "…the bot is marked as a bot" "$(jq -r '[.members[] | select(.isBot)] | length' <<<"$R")" "1"
+      check "…a deleted account is named as one" "$(jq -r '[.members[] | select(.isDeleted)][0].name' <<<"$R")" "Deleted account"
+      check "…phone numbers only where Telegram showed them" "$(jq -r '[.members[] | select(.phone != null)] | length' <<<"$R")" "2"
+      check "search by @username" "$(jq -r '.members | map(.username) | join(",")' <<<"$(membersof $GOK 'q=%40diya_gill1')")" "diya_gill1"
+      check "search by ID" "$(jq -r '.matching' <<<"$(membersof $GOK 'q=5000007919')")" "1"
+      check "filter: admins" "$(jq -r '.matching' <<<"$(membersof $GOK 'role=admin')")" "3"
+      hasnt "no bot token in the answer" "$R" "AAHsmokeTOKEN"
+      has "the members page lists them" "$(curl -s -b $DIR/owner "$BASE/accounts/$GOK/members")" "Diya Gill"
+      has "the group's page links to them" "$(curl -s -b $DIR/owner "$BASE/accounts/$GOK")" "13 members"
+
+      readmembers $GBIG >/dev/null
+      R=$(waitread $GBIG)
+      check "a big group is read in pages of 200: all 451" "$(jq -r '"\(.state.count) \(.pages)"' <<<"$R")" "451 10"
+      check "…page 10 holds the last one" "$(jq -r '.members | length' <<<"$(membersof $GBIG 'page=10')")" "1"
+      check "…Telegram was asked page by page" "$(curl -s $FAKE_TG/member-reads | jq -r --arg n "groupbig_$S" '.[$n]')" "4"
+
+      readmembers $GBASIC >/dev/null
+      check "a basic group (not a supergroup) works too" "$(jq -r '"\(.state.status) \(.state.count)"' <<<"$(waitread $GBASIC)")" "done 13"
+
+      readmembers $GNA >/dev/null
+      R=$(waitread $GNA)
+      check "a group where the bot is only a member: refused" "$(jq -r '"\(.state.status) \(.members | length)"' <<<"$R")" "failed 0"
+      has "…saying to make it an admin" "$(jq -r .state.error <<<"$R")" "isn’t an admin of this group"
+      check "…and Telegram was never asked for its members" "$(curl -s $FAKE_TG/member-reads | jq -r --arg n "groupnotadmin_$S" '.[$n] // 0')" "0"
+
+      # The reads above used up the 6-per-10-minutes limit; clear it so Telegram's own wait is what's tested.
+      docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
+      readmembers $GFL >/dev/null
+      R=$(waitread $GFL)
+      has "Telegram's flood wait: the read fails, saying how long" "$(jq -r .state.error <<<"$R")" "wait 2 minutes"
+      has "…and a new read waits until then" "$(readmembers $GFL)" "asked to wait"
+
+      # Read again: the list is replaced as a whole, the old one stays until the new one is done.
+      readmembers $GOK >/dev/null
+      R=$(waitread $GOK)
+      check "reading again replaces the list (no duplicates)" "$(jq -r '"\(.state.count) \(.matching)"' <<<"$R")" "13 13"
+      # (A variable: macOS's bash 3.2 brace-expands {a,b} inside a nested command substitution.)
+      AQ="JSON.stringify(db.auditlogs.find({action:'members.read', targetId:'$GOK'}).toArray().map(a=>Object.keys(a.meta).sort().join('+')))"
+      check "each read is in the audit log, with counts only" "$(docker exec posthub-mongo-1 mongosh posthub --quiet --eval "$AQ")" '["count+total","count+total"]'
+
+      curl -s -o /dev/null -b $DIR/owner -H "origin: $BASE" -X DELETE "$BASE/api/accounts/$GOK"
+      check "disconnecting the group deletes its member list" "$(docker exec posthub-mongo-1 mongosh posthub --quiet --eval "db.telegrammembers.countDocuments({accountId:ObjectId('$GOK')})")" "0"
+    fi
+    for a in $GBIG $GNA $GFL $GBASIC $GCH; do curl -s -o /dev/null -b $DIR/owner -H "origin: $BASE" -X DELETE "$BASE/api/accounts/$a"; done
   fi
 fi
 

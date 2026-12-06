@@ -43,6 +43,12 @@ export const EnvSchema = z.object({
   PUBLISH_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
   // Telegram Bot API server. Change it only for a self-hosted Bot API server or the test double.
   TELEGRAM_API_BASE: z.url().default("https://api.telegram.org"),
+  // Group member lists (Phase 10) use Telegram's client API (MTProto) with the group's bot, which
+  // needs an app id from my.telegram.org. Without them the Members page says what to set.
+  TELEGRAM_API_ID: z.string().regex(/^\d{3,12}$/, "the numeric api_id from my.telegram.org").optional(),
+  TELEGRAM_API_HASH: z.string().regex(/^[a-f0-9]{32}$/, "the 32-character api_hash from my.telegram.org").optional(),
+  // Test double only (scripts/fake-telegram.mjs): read member lists over HTTP instead of MTProto.
+  TELEGRAM_MEMBERS_FAKE_BASE: z.url().optional(),
 
   // Meta (Facebook Pages + Instagram via Facebook Login). Without an app id and secret the
   // "Continue with Facebook" button explains what to set instead of starting a sign-in.

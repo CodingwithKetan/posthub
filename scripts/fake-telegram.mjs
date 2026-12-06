@@ -18,8 +18,17 @@
 //   @slow…            answers after 2 s
 //   @norights…        the bot is an admin without "Post messages"
 //   @notfound…        getChat says the chat doesn't exist
+// Groups (Phase 10 member lists). A name starting with "group" is a supergroup, "basicgroup" a
+// basic group; the rest of the name picks how its member list behaves:
+//   @group…           12 members (owner, admins, the bot, a deleted account, two visible phones)
+//   @groupbig…        450 members, read in pages of 200
+//   @groupnotadmin…   the bot is only a member: Telegram answers CHAT_ADMIN_REQUIRED
+//   @groupflood…      the first read answers FLOOD_WAIT_120
+// Member lists come from GET /mtproto/bot<token>/participants?chat=<id>&offset=&limit=, which
+// stands in for MTProto's channels.getParticipants (PostHub's TELEGRAM_MEMBERS_FAKE_BASE).
 //
 // GET  /sent[?chat=name]  what was posted, newest last
+// GET  /member-reads      how many member pages were asked for, by chat
 // POST /reset             forget everything
 import http from "node:http";
 
@@ -31,6 +40,8 @@ const BOT = { id: 7000000001, is_bot: true, first_name: "PostHub test bot", user
 const chats = new Map();
 let sent = [];
 const seen = new Map(); // chat → number of send attempts
+const memberReads = new Map(); // chat → member pages asked for
+const flooded = new Set(); // chats that already answered FLOOD_WAIT once
 let nextMessageId = 100;
 
 const idFor = (name) => {
@@ -60,6 +71,37 @@ async function readParams(req, raw) {
   return JSON.parse(raw.toString("utf8"));
 }
 
+/** Supergroup, basic group or channel, from the name. */
+const chatKind = (name) => (name?.startsWith("basicgroup") ? "group" : name?.startsWith("group") ? "supergroup" : "channel");
+const groupBehaviour = (name) => (name?.includes("notadmin") ? "notadmin" : name?.includes("flood") ? "flood" : name?.includes("big") ? "big" : "normal");
+
+const FIRST = ["Aarav", "Diya", "Kabir", "Ananya", "Vihaan", "Isha", "Arjun", "Meera", "Rohan", "Sara", "Ishaan", "Tara", "Neel", "Riya", "Dev", "Kavya"];
+const LAST = ["Sharma", "Iyer", "Khan", "Patel", "Das", "Reddy", "Nair", "Gill", "Bose", "Menon", "", "Joshi"];
+/** The group's members, the same on every read. Index 0 owns the group; the bot is an admin. */
+function membersOf(name) {
+  const n = groupBehaviour(name) === "big" ? 450 : 12;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const first = FIRST[i % FIRST.length];
+    const last = LAST[(i * 7) % LAST.length];
+    out.push({
+      userId: String(5_000_000_000 + i * 7919),
+      firstName: i === 3 ? "" : first,
+      lastName: i === 3 ? "" : last,
+      username: i === 3 || i % 3 === 0 ? null : `${first}_${last || "x"}${i}`.toLowerCase(),
+      // Telegram shows a number only when the member's privacy settings allow it.
+      phone: i === 7 || i === 8 ? `+9198200${String(10000 + i).slice(-5)}` : null,
+      isBot: false,
+      isPremium: i % 5 === 4,
+      isDeleted: i === 3,
+      role: i === 0 ? "creator" : i === 1 || i === 2 ? "admin" : i % 97 === 50 ? "restricted" : "member",
+      joinedAt: new Date(Date.UTC(2024, 0, 1) + i * 86_400_000).toISOString(),
+    });
+  }
+  out.splice(1, 0, { userId: String(BOT.id), firstName: BOT.first_name, lastName: "", username: BOT.username, phone: null, isBot: true, isPremium: false, isDeleted: false, role: "admin", joinedAt: "2026-01-01T00:00:00.000Z" });
+  return out;
+}
+
 function behaviour(name) {
   for (const k of ["flaky", "kicked", "drop", "slow", "norights", "notfound"]) if (name?.startsWith(k)) return k;
   return "normal";
@@ -73,9 +115,11 @@ async function handle(method, p, socket) {
     if (s.startsWith("@")) {
       const name = s.slice(1).toLowerCase();
       if (behaviour(name) === "notfound") return fail(400, "Bad Request: chat not found");
-      const id = idFor(name);
+      const kind = chatKind(name);
+      // Basic groups have short negative ids; supergroups and channels -100….
+      const id = kind === "group" ? -(4_000_000_000 + (Math.abs(idFor(name)) % 1_000_000)) : idFor(name);
       chats.set(String(id), name);
-      return ok({ id, type: "channel", title: `Fake ${name}`, username: name });
+      return ok({ id, type: kind, title: `Fake ${name}`, username: name });
     }
     if (/^-100\d+$/.test(s)) return ok({ id: Number(s), type: "channel", title: `Private ${s.slice(-4)}` });
     return fail(400, "Bad Request: chat not found");
@@ -83,6 +127,7 @@ async function handle(method, p, socket) {
 
   if (method === "getChatMember") {
     const name = nameOf(p.chat_id);
+    if (chatKind(name) !== "channel" && groupBehaviour(name) === "notadmin") return ok({ user: BOT, status: "member" });
     return ok({ user: BOT, status: "administrator", can_post_messages: behaviour(name) !== "norights", can_edit_messages: true, can_delete_messages: true });
   }
 
@@ -129,7 +174,31 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/reset") {
     sent = [];
     seen.clear();
+    memberReads.clear();
+    flooded.clear();
     return send(200, { ok: true });
+  }
+
+  if (req.method === "GET" && url.pathname === "/member-reads") return send(200, Object.fromEntries(memberReads));
+
+  // Stand-in for MTProto's channels.getParticipants, with Telegram's error names.
+  const mt = /^\/mtproto\/bot([^/]+)\/participants$/.exec(url.pathname);
+  if (mt) {
+    if (!/^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(mt[1]) || mt[1].includes("BADTOKEN")) return send(401, { ok: false, error: "ACCESS_TOKEN_INVALID" });
+    const name = chats.get(url.searchParams.get("chat") ?? "");
+    if (!name || chatKind(name) === "channel") return send(400, { ok: false, error: "CHANNEL_INVALID" });
+    memberReads.set(name, (memberReads.get(name) ?? 0) + 1);
+    const b = groupBehaviour(name);
+    if (b === "notadmin") return send(403, { ok: false, error: "CHAT_ADMIN_REQUIRED" });
+    if (b === "flood" && !flooded.has(name)) {
+      flooded.add(name);
+      return send(420, { ok: false, error: "FLOOD_WAIT_120", seconds: 120 });
+    }
+    const all = membersOf(name);
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? 200), 200);
+    console.log(`${new Date().toISOString()} participants ${name} offset=${offset} → ${Math.max(0, Math.min(limit, all.length - offset))}`);
+    return send(200, { ok: true, total: all.length, users: all.slice(offset, offset + limit) });
   }
 
   const m = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname);

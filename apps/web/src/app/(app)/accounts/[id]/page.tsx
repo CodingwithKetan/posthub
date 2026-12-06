@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ChevronRight, Users } from "lucide-react";
 import { notFound } from "next/navigation";
-import { AppError, PLATFORM_INFO, can, youtubeQuotaResetsAt, type WhatsAppTemplateDef } from "@posthub/core";
+import { AppError, PLATFORM_INFO, can, isTelegramGroup, youtubeQuotaResetsAt, type MembersReadState, type WhatsAppTemplateDef } from "@posthub/core";
 import { getAccount, getAccountsMeta, getWorkspace, listGroups } from "@posthub/db";
 import { getEnv } from "@posthub/env";
 import { publicMediaTarget } from "@posthub/media";
@@ -34,10 +35,12 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const expired = account.tokenExpiresAt && new Date(account.tokenExpiresAt) < new Date();
   const youtube = account.platform === "youtube";
   const [quota, workspace] = await Promise.all([youtube ? youtubeQuotaNow() : null, getWorkspace(ctx.workspace.id)]);
-  const meta = account.platform === "whatsapp" || account.platform === "medium" ? ((await getAccountsMeta(ctx.workspace.id, [account.id]))[account.id] ?? {}) : {};
+  const meta = account.platform === "whatsapp" || account.platform === "medium" || account.platform === "telegram" ? ((await getAccountsMeta(ctx.workspace.id, [account.id]))[account.id] ?? {}) : {};
   const whatsapp = account.platform === "whatsapp" && !account.isSample;
   const webhook = whatsapp ? await whatsappWebhookState() : null;
   const mediumApi = account.platform === "medium" && meta.mode === "api";
+  const tgGroup = account.platform === "telegram" && isTelegramGroup(meta.chatType) && can(ctx.role, "audience:read");
+  const members = (meta.members as MembersReadState | undefined) ?? null;
 
   return (
     <Page>
@@ -74,6 +77,24 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         </div>
 
         <aside className="flex flex-col gap-6">
+          {tgGroup && (
+            <Link href={`/accounts/${account.id}/members`} className="group flex items-center gap-4 rounded-xl border bg-surface p-5 shadow-card hover:border-accent/40">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent-wash text-accent" aria-hidden>
+                <Users className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">Group members</span>
+                <span className="block text-sm text-ink-2">
+                  {members?.status === "reading"
+                    ? "Reading now…"
+                    : members?.currentRunId
+                      ? `${new Intl.NumberFormat("en-IN").format(members.count)} members · read ${relativeTime(members.finishedAt) ?? ""}`
+                      : "See who’s in this group"}
+                </span>
+              </span>
+              <ChevronRight className="size-4 text-ink-3 group-hover:text-ink" aria-hidden />
+            </Link>
+          )}
           <section aria-labelledby="connection-heading" className="rounded-xl border bg-surface p-5 shadow-card">
             <h2 id="connection-heading" className="mb-2 text-lg font-semibold">Connection</h2>
             <Facts

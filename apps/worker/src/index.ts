@@ -38,6 +38,11 @@ import {
   dispatchDue,
   enqueuePublish,
   getPublishQueue,
+  MEMBERS_QUEUE,
+  getMembersQueue,
+  membersReaderFromEnv,
+  runMembersRead,
+  type MembersQueueJob,
   processPublishJob,
   redisThrottle,
   type PublishQueueJob,
@@ -133,6 +138,19 @@ async function main() {
   );
   publish.on("failed", (job, err) => log.error({ jobId: job?.id, err: err.message }, "publish job crashed"));
 
+  // Member lists of the workspace's own Telegram groups (read through each group's admin bot).
+  const membersReader = membersReaderFromEnv();
+  const members = new Worker<MembersQueueJob>(
+    MEMBERS_QUEUE,
+    (job: Job<MembersQueueJob>) =>
+      withLogContext({ correlationId: `${job.id}`, accountId: job.data.accountId }, async () => {
+        await runMembersRead(job.data, { reader: membersReader, apiBase: env.TELEGRAM_API_BASE, fetch: globalThis.fetch });
+      }),
+    // One group at a time: Telegram limits how fast one bot may page through members.
+    { connection: redisConnection(), concurrency: 1, lockDuration: 15 * 60_000 },
+  );
+  members.on("failed", (job, err) => log.error({ jobId: job?.id, err: err.message }, "members job crashed"));
+
   // The outbox: the database says what is due; this hands it to the queue.
   const stopDispatch = every(5_000, "dispatch", async () => {
     const n = await dispatchDue();
@@ -191,6 +209,8 @@ async function main() {
     for (const stop of [stopDispatch, stopPublishSweep, stopMediaSweep, stopHealth]) stop();
     // Let a publish in flight finish: stopping mid-request is what makes posts ambiguous.
     await publish.close().catch(() => undefined);
+    await members.close().catch(() => undefined);
+    await getMembersQueue().close().catch(() => undefined);
     publicMedia?.close();
     await media.close().catch(() => undefined);
     await getPublishQueue().close().catch(() => undefined);

@@ -7,6 +7,8 @@ export * from "./throttle";
 export * from "./health";
 export * from "./assets";
 export { connectTelegram, telegramAdapter, telegramMessageUrl, CONNECT_TEST_MESSAGE, type TelegramPayload } from "./telegram/adapter";
+export { checkBotIsAdmin, classifyMembersError, httpFakeReader, memberFromTelegram, mtprotoReader, roleOf, type MembersReader, type ReadMember } from "./telegram/members";
+export { MEMBERS_QUEUE, enqueueMembersRead, getMembersQueue, membersConfigured, membersReaderFromEnv, runMembersRead, type MembersDeps, type MembersQueueJob } from "./telegram/members-job";
 export { classifyTelegramFailure, TELEGRAM_DEFAULT_BASE } from "./telegram/api";
 
 export { facebookAdapter, facebookPostUrl, type FacebookPayload, type FacebookTokens } from "./facebook/adapter";

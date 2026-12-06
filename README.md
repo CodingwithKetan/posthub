@@ -2,7 +2,7 @@
 
 One dashboard to write (or AI-draft) a post once, check it against each platform's rules, and publish it to chosen accounts on Telegram, Facebook Pages, Instagram, LinkedIn, YouTube, WhatsApp and Medium.
 
-**Status: Phase 9 (LinkedIn, added after the planned eight).**
+**Status: Phase 10 (member lists of your own Telegram groups).**
 - Phase 1: sign-in, workspaces with roles, encrypted accounts, groups, Docker Compose.
 - Phase 2: AI connections, prompt templates, brand voices, the composer with review.
 - Phase 3: per-platform checks, post previews, and the media pipeline.
@@ -12,6 +12,7 @@ One dashboard to write (or AI-draft) a post once, check it against each platform
 - Phase 7: WhatsApp templates to opted-in contact lists, and Medium (API or copy-and-paste).
 - Phase 8: the dashboard, a calendar with drag-to-move, the approvals queue with comments, the audit log, and UTM tags on your own links.
 - Phase 9: LinkedIn profiles and Company Pages: text, link cards, one or many images, and video, from one LinkedIn sign-in.
+- Phase 10: member lists of the workspace's own Telegram groups, read by the group's own admin bot, for owners to view and search.
 
 All seven platforms publish. WhatsApp sends approved templates to opted-in contacts (no Channels or Status: there is no official API). Medium posts through the API for profiles that still have a token, and otherwise hands you the story to paste.
 
@@ -37,7 +38,7 @@ Everything in containers instead: `docker compose --profile app up --build`.
 | --- | --- | --- |
 | `pnpm test` | Encryption (tamper, wrong owner, key rotation), password hashing, log redaction, env validation, content-package schema (emoji/Devanagari lengths), input validation, roles, secret-free DTOs | nothing |
 | `pnpm test:int` | Real Mongo: sign-up transaction, tokens encrypted at rest, ciphertext moved between accounts is refused, workspace isolation, groups, last-owner guard | `pnpm infra:up` |
-| `pnpm test:smoke` | 413 HTTP checks against a running app (AI and publishing sections run when their fake servers are up): auth, cross-site write blocking, validation errors, roles across two users, no tokens in API or HTML, rate limiting | running app + `pnpm seed:dev` |
+| `pnpm test:smoke` | 444 HTTP checks against a running app (AI and publishing sections run when their fake servers are up): auth, cross-site write blocking, validation errors, roles across two users, no tokens in API or HTML, rate limiting | running app + `pnpm seed:dev` |
 | `pnpm test` (Phase 3) | Platform limits with emoji, Devanagari and UTF-8 byte edge cases; YouTube tag counting; hashtag placement; alt-text policy; crop and transcode plans; Markdown to Telegram HTML and WhatsApp; signed media links; storage keys; EXIF/GPS stripping; the link-preview SSRF block-list | nothing (ffmpeg tests skip without ffmpeg) |
 | `docker compose run --rm --no-deps -u root worker ./node_modules/.bin/vitest run --project unit packages/media` | The ffmpeg tests: probe, location stripping that keeps rotation, poster frames, transcoding under a size limit | the worker image |
 | `pnpm test` (Phase 4) | Time zones and DST gaps, spread offsets, backoff, post status roll-up, Telegram error classification (retry / give up / ask a person), the Telegram adapter against a stubbed API, the publish planner | nothing |
@@ -58,6 +59,9 @@ Everything in containers instead: `docker compose --profile app up --build`.
 | `pnpm test:smoke` (Phase 8 section) | Dashboard, calendar, approvals and audit pages; a post moved (never into the past, spacing kept, by an editor too, audited); a sent post can't move; comments (escaped); an editor's post in the approvals queue and sidebar badge, moved while waiting, then approved; the AI review switch; UTM tags on own links only; CSV export for owners only | the fake Telegram server, as for Phase 4 |
 | `pnpm test` (Phase 9) | LinkedIn's escaping (every reserved character, hashtags kept, UTM underscores), the format picked from media and link, the length counted as sent, video-only and 20-image limits; the adapter: sign-in scopes, member and Page listing with roles and paging, images saved as they upload, video parts resumed across attempts, a refused finalize restarting the upload, link cards from the page, 401/403/429/duplicate/5xx sorted, no answer on the final call needing a person, token renewal only for approved apps, no token in errors | nothing |
 | `pnpm test:smoke` (Phase 9 section) | Continue with LinkedIn end to end (state cookie, forged state, canceled sign-in, picker with profile and Pages, a Page role that can't post refused, one-time use, one sign-in renewing every account from it), Check now after losing a Page role and after access ends, text with reserved characters shown exactly as written, a profile and a Page, a used-up daily limit waiting without an attempt, a cut connection not posted twice, a duplicate refused with a link, multi-image with alt text, slow processing, a video sent in parts, a link card; no LinkedIn token in responses, pages or logs | `FAKE_LI_PART_BYTES=100000 node scripts/fake-linkedin.mjs` and the app started as in [docs/platforms/linkedin.md](docs/platforms/linkedin.md#trying-it-without-linkedin) |
+| `pnpm test` (Phase 10) | Participant kinds to roles, what's kept from Telegram's user (phone only when given, new-style usernames), Telegram's errors in words (flood wait with its time, not an admin, not in the group, dead token, bad app id), the bot-is-admin check before anything is read, the test double's paging | nothing |
+| `pnpm test:int` (Phase 10) | Groups only and only the workspace's own, nothing read unless the bot is an admin, a missing app id explained, roles sorted and counted, the audit entry holding counts only, one read at a time (a stuck one replaceable after 15 minutes), a failed read keeping the previous list whole, a new read replacing it, Telegram's wait respected, the MTProto session stored sealed and reused, search (name, @username, ID, phone; regex characters as plain text), pages, the list deleted with the account | `pnpm infra:up` |
+| `pnpm test:smoke` (Phase 10 section) | Owners only (editors and other workspaces refused), channels refused, a read end to end with roles, bots, deleted accounts and phones only where shown, search and filters, no token in the answer, the page and the account-page link, 451 members in pages of 200, a basic group, a bot that's only a member (Telegram never asked), a flood wait and the refusal until it's over, reading again without duplicates, counts-only audit, the list deleted on disconnect | `node scripts/fake-telegram.mjs` and the app started as in [docs/platforms/telegram-members.md](docs/platforms/telegram-members.md#trying-it-without-telegram) |
 
 ## Layout
 
@@ -166,6 +170,14 @@ scripts/        smoke.sh
 - **Links.** LinkedIn doesn't read linked pages, so PostHub does (title, description, image, through the same SSRF-safe reader as the composer's link preview), uploads the image and posts an article card. If the page can't be read, the card uses the post's title, with a note on the job.
 - **Failures.** 401 and 403 mark the account for reconnecting. 429 waits as long as LinkedIn asks without using an attempt. A duplicate fails with a link to the post already there. The final call has no idempotency key, so no answer there goes to **Check needed**. Setup: [docs/platforms/linkedin.md](docs/platforms/linkedin.md).
 
+## How Phase 10 works
+
+- **Only your own groups.** The list is for a Telegram group the workspace connected, read by that group's own PostHub bot, and only while the bot is an admin of it (PostHub checks through the Bot API first; Telegram also refuses non-admins). There's nowhere to type another group's name. Channels have no member list. WhatsApp is not included: its official API has no member list.
+- **How.** The Bot API can't list members, so the worker uses Telegram's client API (MTProto) through [teleproto](https://www.npmjs.com/package/teleproto), signed in as the same bot. That needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org. The bot's MTProto session is encrypted with its token.
+- **What's shown.** What Telegram shows a group admin: name, @username, ID, role, join date, bot/Premium/deleted marks, and a phone number only when the member's own privacy settings show it. Search by name, @username, ID or phone; filter by role; 50 to a page.
+- **Who and when.** Owners only. A read runs when an owner clicks **Read members** / **Read again**, never by itself; one at a time per group, 6 per person per 10 minutes. Telegram's waits up to a minute are waited out; a longer one fails the read and blocks the next until then.
+- **Storage.** Each read is stored on its own and replaces the list only when it finishes, so a failed read leaves the previous list whole. The list stays until the next read or until the group is disconnected. The audit log records who read and how many, never who is in the group.
+
 ## Before running this on a server
 
 Not done in this build; do these before it faces the internet:
@@ -215,6 +227,15 @@ Profiles work with a self-serve app; Company Pages need LinkedIn to approve the 
 3. Add the redirect URL `<APP_URL>/api/oauth/linkedin/callback`, and put `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` in `.env`.
 4. Pages: request the **Community Management API** on a new app with no other products; once approved, use that app's keys with `LINKEDIN_PAGES=true`.
 5. **Accounts → Connect account → LinkedIn → Continue with LinkedIn**. Sign in again within 60 days.
+
+### Telegram group members (live)
+
+Needs one Telegram app id for the server. Step-by-step: [docs/platforms/telegram-members.md](docs/platforms/telegram-members.md).
+
+1. At <https://my.telegram.org> → **API development tools**, create an app.
+2. Put its `api_id` and `api_hash` in `.env` as `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`, and restart.
+3. Make the group's PostHub bot an admin of the group.
+4. **Accounts → (the group) → Group members → Read members**.
 
 ### WhatsApp (live)
 

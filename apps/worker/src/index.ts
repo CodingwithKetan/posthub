@@ -5,6 +5,7 @@
  *   - dispatcher (every 5 s): due jobs in the database → publish queue (the outbox)
  *   - sweepers: work the queue lost, sends a worker died in the middle of
  *   - health check (hourly): accounts not verified in the last day
+ *   - analytics: post numbers when due (every 5 min), follower counts once a day (hourly runs)
  */
 import { randomUUID } from "node:crypto";
 import { whatsappWebhookRoute } from "./whatsapp-webhook";
@@ -46,6 +47,10 @@ import {
   processPublishJob,
   redisThrottle,
   type PublishQueueJob,
+  backfillStats,
+  readDueStats,
+  readFollowers,
+  telegramPostsReaderFromEnv,
 } from "@posthub/publishing";
 
 const log = logger.child({ component: "worker" });
@@ -202,11 +207,47 @@ async function main() {
     60_000,
   );
 
-  log.info({ mediaConcurrency: env.MEDIA_CONCURRENCY, publishConcurrency: env.PUBLISH_CONCURRENCY }, "worker ready");
+  // ---------- analytics ----------
+  // Post numbers, read back on a schedule after each post goes out. Checked every minute (one
+  // indexed query when nothing is due) so "Refresh" answers quickly. The lock keeps two workers
+  // from reading at once; each read is also leased in the database for 30 minutes.
+  const statsDeps = { ctx: deps.ctx, telegram: telegramPostsReaderFromEnv() };
+  const stopStats = every(
+    60_000,
+    "stats",
+    async () => {
+      const lock = await redis.set("stats:lock", "1", "EX", 4 * 60, "NX");
+      if (lock !== "OK") return;
+      try {
+        const r = await readDueStats(statsDeps);
+        if (r.posts) log.info(r, "post numbers read");
+      } finally {
+        await redis.del("stats:lock");
+      }
+    },
+    30_000,
+  );
+  // Once a day per account (the workspace's day), checked hourly. Posts from before Analytics
+  // existed get their stats records at the same time.
+  const stopFollowers = every(
+    60 * 60_000,
+    "followers",
+    async () => {
+      const lock = await redis.set("followers:lock", "1", "EX", 55 * 60, "NX");
+      if (lock !== "OK") return;
+      const added = await backfillStats();
+      if (added) log.info({ count: added }, "stats records added for earlier posts");
+      const n = await readFollowers(statsDeps);
+      if (n) log.info({ count: n }, "follower counts saved");
+    },
+    45_000,
+  );
+
+  log.info({ mediaConcurrency: env.MEDIA_CONCURRENCY, publishConcurrency: env.PUBLISH_CONCURRENCY, telegramViews: statsDeps.telegram?.kind ?? "off" }, "worker ready");
 
   const shutdown = async (signal: string) => {
     log.info({ signal }, "shutting down");
-    for (const stop of [stopDispatch, stopPublishSweep, stopMediaSweep, stopHealth]) stop();
+    for (const stop of [stopDispatch, stopPublishSweep, stopMediaSweep, stopHealth, stopStats, stopFollowers]) stop();
     // Let a publish in flight finish: stopping mid-request is what makes posts ambiguous.
     await publish.close().catch(() => undefined);
     await members.close().catch(() => undefined);

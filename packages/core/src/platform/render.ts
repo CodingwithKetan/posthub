@@ -2,7 +2,7 @@ import { getAt } from "../content-package/pointer";
 import type { PlatformId } from "../platforms";
 import { convertMarkdown, escapeTelegram, telegramVisibleText } from "./markdown";
 import { cleanParam, fillTemplateText, templateSlots, type WhatsAppSlot, type WhatsAppTemplateDef } from "./whatsapp";
-import { tagText, tagUrl, utmCampaign, type UtmRender } from "../utm";
+import { mapUrls, tagText, tagUrl, utmCampaign, type UtmRender } from "../utm";
 import {
   instagramCarouselAspect,
   planImage,
@@ -53,6 +53,11 @@ export type RenderOptions = {
   whatsappContactName?: string;
   /** UTM parameters for links to the workspace's own domains (see utm.ts). Null/absent: none. */
   utm?: UtmRender | null;
+  /**
+   * Short links: called with each link a reader can follow (after UTM tags), returns what goes out
+   * instead (a PostHub short link that counts clicks). Null/absent: links go out as they are.
+   */
+  shortLink?: ((url: string) => string) | null;
 };
 
 export type RenderedWhatsAppParam = WhatsAppSlot & {
@@ -172,8 +177,33 @@ export function packageLanguages(pkg: unknown): { primary: string; all: string[]
  * buttons), so length checks, previews and what is sent all see the same final links.
  */
 export function renderPost(pkg: unknown, platform: PlatformId, opts: RenderOptions = {}): RenderedPost {
-  const post = renderPostBase(pkg, platform, opts);
-  return opts.utm ? withUtm(post, opts.utm, utmCampaign(pkg as Parameters<typeof utmCampaign>[0])) : post;
+  const base = renderPostBase(pkg, platform, opts);
+  const post = opts.utm ? withUtm(base, opts.utm, utmCampaign(pkg as Parameters<typeof utmCampaign>[0])) : base;
+  return opts.shortLink ? withShortLinks(post, opts.shortLink) : post;
+}
+
+/**
+ * Links a reader follows become short links: the text, HTML, Markdown, the link preview, the
+ * first comment and WhatsApp variables. Not WhatsApp URL buttons (their address is fixed in the
+ * template), Markdown images, or Medium's canonical link.
+ */
+function withShortLinks(post: RenderedPost, fn: (url: string) => string): RenderedPost {
+  const ok = (u: string) => (/^https?:\/\//i.test(u) ? fn(u) : u);
+  const t = (s: string) => mapUrls(s, ok);
+  const out: RenderedPost = {
+    ...post,
+    text: t(post.text),
+    ...(post.html !== undefined ? { html: mapUrls(post.html, ok, { html: true }) } : {}),
+    ...(post.markup !== undefined ? { markup: t(post.markup) } : {}),
+    ...(post.firstComment !== undefined ? { firstComment: t(post.firstComment) } : {}),
+    link: post.link ? ok(post.link) : post.link,
+  };
+  const wa = post.whatsapp;
+  if (wa) {
+    const params = wa.params.map((p) => (p.component === "button" ? { ...p } : { ...p, value: t(p.value) }));
+    out.whatsapp = { ...wa, params, headerText: t(wa.headerText), body: t(wa.body) };
+  }
+  return out;
 }
 
 function withUtm(post: RenderedPost, utm: UtmRender, campaign: string): RenderedPost {

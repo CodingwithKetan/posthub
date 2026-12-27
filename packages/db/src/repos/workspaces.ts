@@ -34,7 +34,7 @@ export async function updateWorkspaceSettings(workspaceId: string, actorId: stri
   await connectDb();
   const $set: Record<string, unknown> = {};
   if (input.name !== undefined) $set.name = input.name;
-  for (const key of ["timezone", "requireApproval", "requireAiReview", "utm", "altTextPolicy", "stripMediaMetadata", "jitterMinutes"] as const) {
+  for (const key of ["timezone", "requireApproval", "requireAiReview", "utm", "shortLinks", "altTextPolicy", "stripMediaMetadata", "jitterMinutes"] as const) {
     if (input[key] !== undefined) $set[`settings.${key}`] = input[key];
   }
   const w = await Workspace.findByIdAndUpdate(workspaceId, { $set }, { returnDocument: "after" }).lean();

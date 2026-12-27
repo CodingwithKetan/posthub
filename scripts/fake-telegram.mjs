@@ -25,7 +25,11 @@
 //   @groupnotadmin…   the bot is only a member: Telegram answers CHAT_ADMIN_REQUIRED
 //   @groupflood…      the first read answers FLOOD_WAIT_120
 // Member lists come from GET /mtproto/bot<token>/participants?chat=<id>&offset=&limit=, which
-// stands in for MTProto's channels.getParticipants (PostHub's TELEGRAM_MEMBERS_FAKE_BASE).
+// stands in for MTProto's channels.getParticipants (PostHub's TELEGRAM_MTPROTO_FAKE_BASE).
+// Post numbers (Analytics) come from GET /mtproto/bot<token>/messages?chat=<id>&ids=1,2, which
+// stands in for channels.getMessages: a channel post's views grow with its age; groups have no
+// views, only reactions and replies. A message this fake didn't send counts as deleted.
+// getChatMemberCount answers a steady count that grows by 7 with every post.
 //
 // GET  /sent[?chat=name]  what was posted, newest last
 // GET  /member-reads      how many member pages were asked for, by chat
@@ -131,6 +135,12 @@ async function handle(method, p, socket) {
     return ok({ user: BOT, status: "administrator", can_post_messages: behaviour(name) !== "norights", can_edit_messages: true, can_delete_messages: true });
   }
 
+  if (method === "getChatMemberCount") {
+    const name = nameOf(p.chat_id);
+    if (!name) return fail(400, "Bad Request: chat not found");
+    return ok(1200 + (Math.abs(idFor(name)) % 500) + sent.filter((x) => x.chat === name && !x.test).length * 7);
+  }
+
   if (["sendMessage", "sendPhoto", "sendVideo", "sendMediaGroup"].includes(method)) {
     const name = nameOf(p.chat_id) ?? String(p.chat_id);
     const b = behaviour(name);
@@ -199,6 +209,27 @@ const server = http.createServer(async (req, res) => {
     const limit = Math.min(Number(url.searchParams.get("limit") ?? 200), 200);
     console.log(`${new Date().toISOString()} participants ${name} offset=${offset} → ${Math.max(0, Math.min(limit, all.length - offset))}`);
     return send(200, { ok: true, total: all.length, users: all.slice(offset, offset + limit) });
+  }
+
+  // Stand-in for MTProto's channels.getMessages (views, forwards, reactions, replies).
+  const mm = /^\/mtproto\/bot([^/]+)\/messages$/.exec(url.pathname);
+  if (mm) {
+    if (!/^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(mm[1]) || mm[1].includes("BADTOKEN")) return send(401, { ok: false, error: "ACCESS_TOKEN_INVALID" });
+    const name = chats.get(url.searchParams.get("chat") ?? "");
+    if (!name) return send(400, { ok: false, error: "CHANNEL_INVALID" });
+    if (behaviour(name) === "kicked") return send(406, { ok: false, error: "CHANNEL_PRIVATE" });
+    const ids = (url.searchParams.get("ids") ?? "").split(",").map(Number).filter(Number.isFinite);
+    const channel = chatKind(name) === "channel";
+    const messages = [];
+    for (const id of ids) {
+      const post = sent.find((x) => x.chat === name && x.messageIds.includes(id));
+      if (!post) continue;
+      const minutes = Math.max(1, (Date.now() - Date.parse(post.at)) / 60_000);
+      const views = Math.round(40 + Math.min(minutes, 60 * 24 * 30) * 0.9 + (id % 17) * 11);
+      messages.push({ id, views: channel ? views : null, forwards: channel ? Math.floor(views / 40) : null, reactions: Math.floor(views / 12), replies: channel ? null : Math.floor(views / 60) });
+    }
+    console.log(`${new Date().toISOString()} messages ${name} ids=${ids.join(",")} → ${messages.length}`);
+    return send(200, { ok: true, messages });
   }
 
   const m = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname);

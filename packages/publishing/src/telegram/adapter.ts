@@ -134,6 +134,7 @@ const renderOptions = (account: AdapterAccount, opts: ValidateOptions) => ({
   altPolicy: opts.altPolicy,
   account: { signature: account.defaultSignature, hashtags: account.defaultHashtags },
   utm: account.utm ?? null,
+  shortLink: account.shortLink ?? null,
   assets: Object.fromEntries(
     Object.entries(opts.assets).map(([id, a]) => [id, a ? { sizeBytes: a.sizeBytes, ...(a.video ? { video: { ...a.video, durationSec: a.video.durationSec } } : {}) } : undefined]),
   ),

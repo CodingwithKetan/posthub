@@ -31,13 +31,13 @@ export async function enqueueMembersRead(job: MembersQueueJob): Promise<void> {
 /** The reader this server uses: the test double when configured, else MTProto with the app id. */
 export function membersReaderFromEnv(): MembersReader | null {
   const env = getEnv();
-  if (env.TELEGRAM_MEMBERS_FAKE_BASE) return httpFakeReader(env.TELEGRAM_MEMBERS_FAKE_BASE);
+  if (env.TELEGRAM_MTPROTO_FAKE_BASE) return httpFakeReader(env.TELEGRAM_MTPROTO_FAKE_BASE);
   if (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH) return mtprotoReader(Number(env.TELEGRAM_API_ID), env.TELEGRAM_API_HASH);
   return null;
 }
 export const membersConfigured = () => {
   const env = getEnv();
-  return !!(env.TELEGRAM_MEMBERS_FAKE_BASE || (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH));
+  return !!(env.TELEGRAM_MTPROTO_FAKE_BASE || (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH));
 };
 
 type Tokens = { botToken: string; mtprotoSession?: string | null };

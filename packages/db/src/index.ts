@@ -21,3 +21,5 @@ export * from "./repos/contacts";
 export type { IContact, IContactList, IWhatsAppMessage, OptOutSource, WaMessageStatus } from "./models";
 export * from "./repos/comments";
 export * from "./repos/dashboard";
+export * from "./repos/analytics";
+export type { IPostStat, IAccountStat, IShortLink, ILinkClickDay } from "./models";

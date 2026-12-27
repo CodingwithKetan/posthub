@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Check, ShieldCheck, TriangleAlert } from "lucide-react";
-import { PLATFORM_INFO, PLATFORMS, UTM_DEFAULTS, type PlatformId, type UtmSettings } from "@posthub/core";
+import { PLATFORM_INFO, PLATFORMS, SHORT_LINK_DEFAULTS, UTM_DEFAULTS, type PlatformId, type ShortLinkSettings, type UtmSettings } from "@posthub/core";
 import type { WorkspaceDTO } from "@posthub/db";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -45,7 +45,14 @@ export function WorkspaceForm({ workspace, disabled }: { workspace: WorkspaceDTO
     setSaved(false);
     setUtmState(next);
   };
-  const dirty = (Object.keys(v) as Array<keyof typeof v>).some((k) => v[k] !== initial[k]) || JSON.stringify(utm) !== JSON.stringify(initialUtm);
+  const initialShort = useMemo<ShortLinkSettings>(() => ({ ...SHORT_LINK_DEFAULTS, ...s.shortLinks, platforms: { ...SHORT_LINK_DEFAULTS.platforms, ...s.shortLinks?.platforms } }), [s.shortLinks]);
+  const [shortLinks, setShortState] = useState<ShortLinkSettings>(initialShort);
+  const setShort = (next: ShortLinkSettings) => {
+    setSaved(false);
+    setShortState(next);
+  };
+  const dirty =
+    (Object.keys(v) as Array<keyof typeof v>).some((k) => v[k] !== initial[k]) || JSON.stringify(utm) !== JSON.stringify(initialUtm) || JSON.stringify(shortLinks) !== JSON.stringify(initialShort);
 
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +78,7 @@ export function WorkspaceForm({ workspace, disabled }: { workspace: WorkspaceDTO
         requireApproval: v.requireApproval,
         requireAiReview: v.requireAiReview,
         utm,
+        shortLinks,
         altTextPolicy: v.altTextPolicy,
         stripMediaMetadata: v.stripMediaMetadata,
         jitterMinutes: { min: Number(v.jitterMin), max: Number(v.jitterMax) },
@@ -144,6 +152,8 @@ export function WorkspaceForm({ workspace, disabled }: { workspace: WorkspaceDTO
 
           <UtmSection utm={utm} onChange={setUtm} fields={fields} />
 
+          <ShortLinkSection value={shortLinks} onChange={setShort} />
+
           <Section title="Images without alt text" description="Alt text describes an image for people using screen readers.">
             <div role="radiogroup" aria-label="Images without alt text" className="grid gap-3 sm:grid-cols-2">
               <PolicyCard
@@ -212,6 +222,7 @@ export function WorkspaceForm({ workspace, disabled }: { workspace: WorkspaceDTO
                 onClick={() => {
                   setV(initial);
                   setUtmState(initialUtm);
+                  setShortState(initialShort);
                   setFields({});
                   setError(null);
                 }}
@@ -306,6 +317,46 @@ function useLocalTime(timezone: string) {
     }
   }, [timezone]);
   return text;
+}
+
+/** PostHub short links: which platforms' links are swapped for counted ones. */
+function ShortLinkSection({ value, onChange }: { value: ShortLinkSettings; onChange: (v: ShortLinkSettings) => void }) {
+  return (
+    <Section
+      title="Short links"
+      description="Links in posts become short PostHub links, so Analytics can count the clicks on each post and account."
+      aside={
+        <p className="mt-3 text-sm text-ink-3">
+          Clicks from link previews and bots aren’t counted, and nothing about the reader is kept: only a count per link per day. Links keep their UTM tags; the short link sends readers on to them.
+        </p>
+      }
+    >
+      <label className="flex cursor-pointer items-start justify-between gap-6 rounded-lg border p-4 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-accent/10">
+        <span>
+          <span className="block font-semibold">Shorten links and count clicks</span>
+          <span className="mt-0.5 block text-sm text-ink-2">Applies to posts sent from now on. Links already posted keep working.</span>
+        </span>
+        <Switch checked={value.enabled} onCheckedChange={(on) => onChange({ ...value, enabled: on })} />
+      </label>
+      {value.enabled && (
+        <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <legend className="mb-2 text-sm font-semibold">On these platforms</legend>
+          {PLATFORMS.map((p) => (
+            <label key={p} className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-accent/10">
+              <span className="flex min-w-0 items-center gap-2">
+                <PlatformIcon platform={p} />
+                <span className="min-w-0">
+                  <span className="block font-medium">{PLATFORM_INFO[p].name}</span>
+                  {p === "instagram" && <span className="block text-xs text-ink-3">Caption links can’t be tapped there</span>}
+                </span>
+              </span>
+              <Switch checked={value.platforms[p]} onCheckedChange={(on) => onChange({ ...value, platforms: { ...value.platforms, [p]: on } })} aria-label={`Short links on ${PLATFORM_INFO[p].name}`} />
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </Section>
+  );
 }
 
 /** Link tracking: UTM tags on links to the workspace's own sites, per platform. */

@@ -36,6 +36,9 @@ export const EnvSchema = z.object({
   // Base for signed public media links (Instagram and Medium fetch media by URL). Defaults to
   // APP_URL; set it to a tunnel (e.g. https://abc.ngrok.app) when developing on localhost.
   MEDIA_PUBLIC_BASE_URL: z.url().optional(),
+  // Where PostHub's short links point (<base>/l/<code>): they count a click, then redirect. A short
+  // domain of your own reads best; it must reach the web app. Defaults to APP_URL.
+  SHORT_LINK_BASE_URL: z.url().optional(),
   // Parallel media jobs per worker. Video encoding uses every core, so 1 is usually right.
   MEDIA_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
 
@@ -43,12 +46,12 @@ export const EnvSchema = z.object({
   PUBLISH_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
   // Telegram Bot API server. Change it only for a self-hosted Bot API server or the test double.
   TELEGRAM_API_BASE: z.url().default("https://api.telegram.org"),
-  // Group member lists (Phase 10) use Telegram's client API (MTProto) with the group's bot, which
-  // needs an app id from my.telegram.org. Without them the Members page says what to set.
+  // Group member lists and channel post views use Telegram's client API (MTProto) with the
+  // account's own bot, which needs an app id from my.telegram.org. Without them PostHub says what to set.
   TELEGRAM_API_ID: z.string().regex(/^\d{3,12}$/, "the numeric api_id from my.telegram.org").optional(),
   TELEGRAM_API_HASH: z.string().regex(/^[a-f0-9]{32}$/, "the 32-character api_hash from my.telegram.org").optional(),
-  // Test double only (scripts/fake-telegram.mjs): read member lists over HTTP instead of MTProto.
-  TELEGRAM_MEMBERS_FAKE_BASE: z.url().optional(),
+  // Test double only (scripts/fake-telegram.mjs): read member lists and post views over HTTP instead of MTProto.
+  TELEGRAM_MTPROTO_FAKE_BASE: z.url().optional(),
 
   // Meta (Facebook Pages + Instagram via Facebook Login). Without an app id and secret the
   // "Continue with Facebook" button explains what to set instead of starting a sign-in.

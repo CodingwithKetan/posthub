@@ -6,10 +6,12 @@
 # node scripts/fake-whatsapp.mjs and node scripts/fake-medium.mjs (WhatsApp and Medium checks).
 # Phase 8 (calendar moves, comments, approvals, UTM) reuses the fake Telegram channels.
 # Phase 9: FAKE_LI_PART_BYTES=100000 node scripts/fake-linkedin.mjs (LinkedIn checks).
-# Phase 10 (group members) reuses the fake Telegram server; start the app with TELEGRAM_MEMBERS_FAKE_BASE.
+# Phase 10 (group members) reuses the fake Telegram server; start the app with TELEGRAM_MTPROTO_FAKE_BASE.
+# Phase 11 (analytics) reuses the fakes above; it restarts the worker once so the follower round runs.
 # Clears rate-limit counters first so repeated runs are not throttled.
 set -u
 BASE=${BASE:-http://localhost:3000}
+START=$(date -u +%Y-%m-%dT%H:%M:%SZ) # what this run made (analytics reads every post since)
 DIR=$(mktemp -d "${TMPDIR:-/tmp}/phsmoke.XXXX")
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); echo "  pass  $1"; }
@@ -27,6 +29,7 @@ signin() { # jar login password
     --data-urlencode "csrfToken=$csrf" --data-urlencode "login=$2" --data-urlencode "password=$3" --data-urlencode "json=true"
 }
 code() { curl -s -o /dev/null -w "%{http_code}" "$@"; }
+dest() { curl -s -I -o /dev/null -w "%{redirect_url}" "$1"; } # where a short link leads (HEAD: not counted as a click)
 
 echo "Unauthenticated"
 check "page redirects to sign-in" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $BASE/accounts)" "307 $BASE/sign-in"
@@ -409,6 +412,7 @@ else
   else
     ok "Continue with Facebook goes to the consent dialog"
     has "…asking for Page and Instagram publishing" "$LOC" "pages_manage_posts%2Cbusiness_management%2Cinstagram_basic%2Cinstagram_content_publish"
+    has "…and to read their numbers" "$LOC" "read_insights%2Cinstagram_manage_insights"
     has "…with a state value" "$LOC" "state="
     has "…and a short-lived, http-only state cookie" "$(grep -i '^set-cookie: ph_meta_oauth' <<<"$H")" "HttpOnly"
     check "an editor can't start a sign-in" "$(code -b $DIR/ed "$BASE/api/oauth/meta/start")" "403"
@@ -902,9 +906,11 @@ else
   R=$(waitfor $PU '.post.status == "published"' 30)
   check "the UTM post goes out" "$(jq -r .post.status <<<"$R")" "published"
   T=$(curl -s "$FAKE_TG/sent?chat=p8_ok_$S" | jq -r '[.[] | select(.test | not)] | last | .text')
-  has "…own links carry source, medium, campaign and the account" "$T" "https://kulhadcafe.in/menu?utm_source=telegram&amp;utm_medium=social&amp;utm_campaign=utm-smoke-$S&amp;utm_content=p8-ok-$S\""
-  has "…other sites are left alone" "$T" 'href="https://maps.example.com/k"'
-  has "…links already tagged are left alone" "$T" 'href="https://kulhadcafe.in/x?utm_source=print"'
+  LK=($(grep -o 'href="[^"]*"' <<<"$T" | sed -E 's/^href="(.*)"$/\1/'))
+  check "…every link goes out as a short link" "$(printf '%s\n' "${LK[@]}" | grep -c "^$BASE/l/[A-Za-z0-9]\{7\}$")" "3"
+  check "…own links carry source, medium, campaign and the account" "$(dest "${LK[0]}")" "https://kulhadcafe.in/menu?utm_source=telegram&utm_medium=social&utm_campaign=utm-smoke-$S&utm_content=p8-ok-$S"
+  check "…other sites are left alone" "$(dest "${LK[1]}")" "https://maps.example.com/k"
+  check "…links already tagged are left alone" "$(dest "${LK[2]}")" "https://kulhadcafe.in/x?utm_source=print"
   R=$(curl -s -b $DIR/owner "${J[@]}" -X PATCH -d '{"utm":{"off":true,"source":"","medium":"","content":""}}' $BASE/api/accounts/$OKA)
   check "an account can turn UTM tags off" "$(jq -r .account.utm.off <<<"$R")" "true"
   curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X PATCH -d '{"utm":{"off":false,"source":"","medium":"","content":""}}' $BASE/api/accounts/$OKA
@@ -949,6 +955,7 @@ else
     ok "Continue with LinkedIn goes to LinkedIn's consent screen"
     has "…asking to post as the member and their Pages" "$LOC" "scope=r_basicprofile+w_member_social+w_organization_social"
     has "…and to see which Pages they run" "$LOC" "rw_organization_admin"
+    has "…and to read post and follower numbers" "$LOC" "r_member_postAnalytics+r_member_profileAnalytics"
     has "…with a state value" "$LOC" "state="
     has "…and a short-lived, http-only state cookie" "$(grep -i '^set-cookie: ph_linkedin_oauth' <<<"$H")" "HttpOnly"
     check "an editor can't start a sign-in" "$(code -b $DIR/ed "$BASE/api/oauth/linkedin/start")" "403"
@@ -1062,7 +1069,8 @@ else
     R=$(waitfor $(jq -r .post.id <<<"$R") "$settled" 60)
     check "LinkedIn link post published" "$(jq -r .status <<<"$(jobof "$R" "$LIME")")" "published"
     A=$(lisent | jq -c '[.posts[] | select(.kind == "article")][0].content.article')
-    has "…as a link card to the page" "$(jq -r .source <<<"$A")" "^https://example.com/"
+    has "…as a link card, through a short link" "$(jq -r .source <<<"$A")" "^$BASE/l/"
+    has "…that leads to the page" "$(dest "$(jq -r .source <<<"$A")")" "^https://example.com/"
     check "…titled from the page, or the post's title if it couldn't be read" "$(jq -r .title <<<"$A" | grep -cE '^(Example Domain|The monsoon menu)$')" "1"
 
     # --- LinkedIn ends the member's access ---
@@ -1080,7 +1088,7 @@ else
   fi
 fi
 
-echo "Telegram group members (Phase 10; fake Telegram, app started with TELEGRAM_MEMBERS_FAKE_BASE pointing at it)"
+echo "Telegram group members (Phase 10; fake Telegram, app started with TELEGRAM_MTPROTO_FAKE_BASE pointing at it)"
 docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
 membersof() { curl -s -b ${3:-$DIR/owner} "$BASE/api/accounts/$1/members${2:+?$2}"; }
 readmembers() { curl -s -b ${2:-$DIR/owner} "${J[@]}" -X POST "$BASE/api/accounts/$1/members"; }
@@ -1113,7 +1121,7 @@ else
     has "a channel has no member list" "$(readmembers $GCH)" "only for Telegram groups"
     R=$(readmembers $GOK)
     if grep -q "aren’t set up" <<<"$R"; then
-      echo "  skip  the app isn't reading members from the fake (set TELEGRAM_MEMBERS_FAKE_BASE=http://host.docker.internal:11600)"
+      echo "  skip  the app isn't reading members from the fake (set TELEGRAM_MTPROTO_FAKE_BASE=http://host.docker.internal:11600)"
     else
       check "Read members starts a read" "$(jq -r .started <<<"$R")" "true"
       R=$(waitread $GOK)
@@ -1165,6 +1173,158 @@ else
     fi
     for a in $GBIG $GNA $GFL $GBASIC $GCH; do curl -s -o /dev/null -b $DIR/owner -H "origin: $BASE" -X DELETE "$BASE/api/accounts/$a"; done
   fi
+fi
+
+echo "Analytics (Phase 11; fake Telegram, plus whichever fake platforms above ran; restarts the worker once so its follower round runs)"
+docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
+mq() { docker exec posthub-mongo-1 mongosh posthub --quiet --eval "$1"; }
+statsof() { curl -s -b ${2:-$DIR/owner} "$BASE/api/posts/$1/stats"; }
+refresh() { curl -s -b ${2:-$DIR/owner} "${J[@]}" -X POST "$BASE/api/posts/$1/stats"; }
+tile() { grep -o "$2</dt><dd[^>]*>[^<]*" <<<"$1" | head -1 | sed 's/.*>//'; } # page label → the KPI tile's value
+handdraft() { # title body → a Telegram draft whose text was typed by hand (links in AI text nobody gave are blocked)
+  local ID PK V
+  ID=$(newdraft "$1" "$2")
+  V=$(curl -s -b $DIR/owner $BASE/api/drafts/$ID | jq -r .draft.version)
+  PK=$(curl -s -b $DIR/owner $BASE/api/drafts/$ID | jq -c '.draft.package | .provenance = {"/text/body":{"source":"manual","updatedAt":"2026-12-01T00:00:00Z"}}')
+  curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X PUT -d "$(jq -n --argjson p "$PK" --argjson v "$V" '{package:$p,platforms:["telegram"],version:$v}')" $BASE/api/drafts/$ID
+  echo "$ID"
+}
+HUMAN="Mozilla/5.0 (Macintosh; smoke) Safari/605.1.15"
+
+check "an unknown short link is 404" "$(code $BASE/l/Zz9Zz9Z)" "404"
+check "…and so is something that isn't a code" "$(code "$BASE/l/abc")" "404"
+has "…with a page that says so" "$(curl -s $BASE/l/Zz9Zz9Z)" "link doesn"
+check "Analytics needs a sign-in" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $BASE/analytics)" "307 $BASE/sign-in"
+check "…and so does the report" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $BASE/reports/analytics)" "307 $BASE/sign-in"
+check "…and a post's numbers" "$(code $BASE/api/posts/000000000000000000000000/stats)" "401"
+check "the Analytics page renders" "$(code -b $DIR/owner $BASE/analytics)" "200"
+check "…for every period" "$(for q in 'period=7d' 'period=90d' 'period=month' 'period=month&month=2026-11' 'period=nonsense'; do code -b $DIR/owner "$BASE/analytics?$q"; echo; done | sort -u)" "200"
+check "…and for an editor" "$(code -b $DIR/ed $BASE/analytics)" "200"
+has "the sidebar links to it" "$(curl -s -b $DIR/owner $BASE/calendar)" 'href="/analytics"'
+has "the report renders, ready to save as PDF" "$(curl -s -b $DIR/owner "$BASE/reports/analytics?period=7d")" "Download PDF"
+check "an unknown post has no numbers" "$(code -b $DIR/owner $BASE/api/posts/000000000000000000000000/stats)" "404"
+check "…nor a malformed id" "$(code -b $DIR/owner $BASE/api/posts/nope/stats)" "404"
+R=$(curl -s -b $DIR/owner "${J[@]}" -X PATCH -d '{"shortLinks":{"enabled":true,"platforms":{"telegram":true,"facebook":true,"instagram":false,"linkedin":true,"youtube":true,"whatsapp":true,"medium":true}}}' $BASE/api/workspace)
+check "short links: on everywhere but Instagram" "$(jq -c '[.workspace.settings.shortLinks.enabled, .workspace.settings.shortLinks.platforms.instagram, .workspace.settings.shortLinks.platforms.telegram]' <<<"$R")" "[true,false,true]"
+check "…only an owner can change that" "$(code -b $DIR/ed "${J[@]}" -X PATCH -d '{"shortLinks":{"enabled":false,"platforms":{"telegram":true,"facebook":true,"instagram":false,"linkedin":true,"youtube":true,"whatsapp":true,"medium":true}}}' $BASE/api/workspace)" "403"
+
+if ! curl -s -o /dev/null "$FAKE_TG/sent"; then
+  echo "  skip  fake Telegram server not running on :11600"
+else
+  S=$RANDOM
+  TGA=$(idof "$(tgconnect "$TGTOKEN" "@stats_chai_$S")")
+  D=$(handdraft "Stats smoke $S" "The monsoon menu: https://example.org/menu-$S")
+  R=$(publish $DIR/owner "$D" "[\"$TGA\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")
+  PS=$(jq -r .post.id <<<"$R")
+  R=$(waitfor $PS '.post.status == "published"' 30)
+  check "a post goes out" "$(jq -r .post.status <<<"$R")" "published"
+  R=$(statsof $PS)
+  check "…with a stats record waiting for its first read" "$(jq -r '.stats | map("\(.platform) \(.status)") | join(",")' <<<"$R")" "telegram pending"
+  check "…an hour after it went out" "$(jq -r '((.stats[0].nextFetchAt | sub("\\.[0-9]+Z$"; "Z") | fromdate) - now) / 60 | floor | . >= 58 and . <= 60' <<<"$R")" "true"
+
+  T=$(curl -s "$FAKE_TG/sent?chat=stats_chai_$S" | jq -r '[.[] | select(.test | not)] | last | .text')
+  SL=$(grep -o "$BASE/l/[A-Za-z0-9]*" <<<"$T" | head -1)
+  check "its link went out as a short link" "$(grep -c "^$BASE/l/[A-Za-z0-9]\{7\}$" <<<"$SL")" "1"
+  H=$(curl -s -D - -o /dev/null -A "$HUMAN" "$SL")
+  check "…which sends people on to the page" "$(head -1 <<<"$H" | cut -d' ' -f2) $(grep -i '^location:' <<<"$H" | tr -d '\r' | cut -d' ' -f2)" "302 https://example.org/menu-$S"
+  has "…isn't cached" "$H" "no-store"
+  has "…and isn't indexed" "$H" "noindex"
+  curl -s -o /dev/null -A "$HUMAN" "$SL"                                  # a second person
+  curl -s -o /dev/null -A "TelegramBot (like TwitterBot)" "$SL"           # Telegram's link preview
+  curl -s -o /dev/null -A "$HUMAN" -H "sec-purpose: prefetch" "$SL"       # a browser prefetch
+  curl -s -o /dev/null -I -A "$HUMAN" "$SL"                               # a HEAD
+  curl -s -o /dev/null "$SL"                                              # curl
+  check "two clicks counted (not the preview bot, the prefetch, the HEAD or curl)" "$(jq -r '.stats[0].linkClicks' <<<"$(statsof $PS)")" "2"
+  KQ="JSON.stringify(Object.keys(db.linkclickdays.find({}, {_id:0, __v:0}).sort({_id:-1}).limit(1).toArray()[0]).sort())"
+  check "…stored as a count per day: no IPs, no browsers" "$(mq "$KQ")" '["accountId","count","day","linkId","platform","postId","workspaceId"]'
+
+  check "Refresh queues the post's read" "$(jq -r .queued <<<"$(refresh $PS)")" "1"
+  check "…an editor may refresh too" "$(code -b $DIR/ed "${J[@]}" -X POST $BASE/api/posts/$PS/stats)" "200"
+  if [ -f $DIR/other ]; then
+    check "another workspace can't see the numbers" "$(code -b $DIR/other $BASE/api/posts/$PS/stats)" "404"
+    check "…or refresh them" "$(code -b $DIR/other "${J[@]}" -X POST $BASE/api/posts/$PS/stats)" "404"
+  fi
+  # Every post this run published is refreshed too, so each platform's reader runs against its fake.
+  # (Variables: macOS's bash 3.2 brace-expands {a,b} inside a nested command substitution.)
+  Q="db.poststats.distinct('postId',{createdAt:{\$gte:ISODate('$START')}}).map(String).join(' ')"
+  N=0
+  for p in $(mq "$Q"); do
+    [ "$p" = "$PS" ] && continue
+    N=$((N+1)); [ $((N % 5)) -eq 0 ] && docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:stats-refresh*' | xargs -r redis-cli del" >/dev/null
+    refresh $p >/dev/null
+  done
+  docker exec posthub-redis-1 sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
+
+  # Follower counts are read once a day per account, checked hourly from 45 s after the worker
+  # starts: restart it so that round runs now (its hourly lock cleared). Its post round (every
+  # minute) reads the refreshes.
+  docker exec posthub-redis-1 redis-cli del followers:lock >/dev/null
+  docker restart posthub-worker-1 >/dev/null
+  FQ="(db.accountstats.findOne({accountId:ObjectId('$TGA')}) || {}).followers ?? ''"
+  DUE="db.poststats.countDocuments({createdAt:{\$gte:ISODate('$START')}, nextFetchAt:{\$lte:new Date()}})"
+  F=""; for i in $(seq 1 120); do
+    [ -z "$F" ] && F=$(mq "$FQ")
+    if [ -n "$F" ] && [ "$(mq "$DUE")" = "0" ] && [ "$(docker exec posthub-redis-1 redis-cli exists stats:lock)" = "0" ]; then break; fi
+    sleep 1
+  done
+  R=$(statsof $PS)
+  check "the worker read the post's numbers" "$(jq -r '.stats[0].status' <<<"$R")" "ok"
+  check "…views, forwards and reactions from the channel" "$(jq -r '.stats[0].metrics | "\(.views > 40) \(.forwards >= 1) \(.reactions >= 1)"' <<<"$R")" "true true true"
+  check "…and set its next read" "$(jq -r '.stats[0].nextFetchAt != null and .stats[0].fetchedAt != null' <<<"$R")" "true"
+  check "the follower round counted the channel's subscribers" "$([ "${F:-0}" -ge 1200 ] 2>/dev/null && echo yes)" "yes"
+
+  SUMQ="JSON.stringify(db.poststats.aggregate([{\$match:{createdAt:{\$gte:ISODate('$START')}}},{\$group:{_id:'\$platform',s:{\$push:'\$status'},crash:{\$sum:{\$cond:[{\$regexMatch:{input:{\$ifNull:['\$note','']},regex:'Something went wrong'}},1,0]}}}}]).toArray())"
+  SUM=$(mq "$SUMQ")
+  echo "        stats read this run: $(jq -r 'map("\(._id) " + (.s | group_by(.) | map("\(.[0])×\(length)") | join("/"))) | join(", ")' <<<"$SUM")"
+  check "no platform's read crashed" "$(jq -r 'map(.crash) | add' <<<"$SUM")" "0"
+  for pl in telegram facebook instagram linkedin whatsapp youtube; do
+    n=$(jq -r --arg p "$pl" 'map(select(._id == $p))[0].s // [] | length' <<<"$SUM")
+    [ "$n" = "0" ] && continue
+    okn=$(jq -r --arg p "$pl" 'map(select(._id == $p))[0].s | map(select(. == "ok" or . == "partial")) | length' <<<"$SUM")
+    if [ "$pl" = "youtube" ] && [ "$okn" = "0" ] && [ "$(jq -r 'map(select(._id == "youtube"))[0].s | all(. == "pending")' <<<"$SUM")" = "true" ]; then
+      echo "  skip  YouTube numbers wait while uploads use most of today's quota"; continue
+    fi
+    check "…$pl numbers read" "$([ "$okn" -ge 1 ] && echo yes)" "yes"
+  done
+
+  P=$(curl -s -b $DIR/owner $BASE/posts/$PS)
+  has "the post's page shows its results" "$P" ">Results<"
+  has "…with a Refresh button" "$P" ">Refresh<"
+  P=$(curl -s -b $DIR/owner $BASE/accounts/$TGA)
+  has "the channel's page shows its subscribers" "$P" ">Subscribers<"
+  has "…today's count" "$P" "title=\"$(printf "%d,%03d" $((F / 1000)) $((F % 1000)))\""
+  P=$(curl -s -b $DIR/owner "$BASE/analytics?period=7d&accountId=$TGA")
+  check "Analytics for the channel: 1 post" "$(tile "$P" "Posts")" "1"
+  check "…2 link clicks" "$(tile "$P" "Link clicks")" "2"
+  check "…its views" "$(tile "$P" "Views")" "$(jq -r '.stats[0].metrics.views' <<<"$R")"
+  check "…and its subscribers" "$(tile "$P" "Followers")" "$(printf "%d,%03d" $((F / 1000)) $((F % 1000)))"
+  has "…its post in the top posts" "$P" "Stats smoke $S"
+  P=$(curl -s -b $DIR/owner "$BASE/reports/analytics?period=7d&accountId=$TGA")
+  check "the report shows the same numbers" "$(tile "$P" "Link clicks") $(tile "$P" "Posts")" "2 1"
+  has "…and says what it covers" "$P" "Telegram"
+
+  # The workspace's short-link switches.
+  SLOFF='{"shortLinks":{"enabled":false,"platforms":{"telegram":true,"facebook":true,"instagram":false,"linkedin":true,"youtube":true,"whatsapp":true,"medium":true}}}'
+  SLTG='{"shortLinks":{"enabled":true,"platforms":{"telegram":false,"facebook":true,"instagram":false,"linkedin":true,"youtube":true,"whatsapp":true,"medium":true}}}'
+  SLON='{"shortLinks":{"enabled":true,"platforms":{"telegram":true,"facebook":true,"instagram":false,"linkedin":true,"youtube":true,"whatsapp":true,"medium":true}}}'
+  for c in "$SLOFF:off for the workspace" "$SLTG:off for Telegram"; do
+    curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X PATCH -d "${c%%:off*}" $BASE/api/workspace
+    D=$(handdraft "Plain link $S" "See https://example.org/plain-$S-$RANDOM")
+    PP=$(jq -r .post.id <<<"$(publish $DIR/owner "$D" "[\"$TGA\"]" "$NOW" "$(uuidgen | tr A-Z a-z)")")
+    waitfor $PP '.post.status == "published"' 30 >/dev/null
+    T=$(curl -s "$FAKE_TG/sent?chat=stats_chai_$S" | jq -r '[.[] | select(.test | not)] | last | .text')
+    has "short links $(sed 's/.*:off/off/' <<<"$c"): the link goes out as it is" "$T" "href=\"https://example.org/plain-$S"
+  done
+  curl -s -o /dev/null -b $DIR/owner "${J[@]}" -X PATCH -d "$SLON" $BASE/api/workspace
+
+  # Refresh is limited to 6 an hour per person (the counters were cleared above).
+  for i in 1 2 3 4 5 6; do refresh $PS >/dev/null; done
+  check "a 7th Refresh within the hour is refused" "$(code -b $DIR/owner "${J[@]}" -X POST $BASE/api/posts/$PS/stats)" "429"
+
+  # Disconnecting keeps what was measured.
+  curl -s -o /dev/null -b $DIR/owner -H "origin: $BASE" -X DELETE "$BASE/api/accounts/$TGA"
+  check "after disconnecting, the post's numbers stay" "$(jq -r '.stats | map("\(.status) \(.linkClicks)") | join(",")' <<<"$(statsof $PS)")" "ok 2"
+  check "…and its short link still works" "$(dest "$SL")" "https://example.org/menu-$S"
 fi
 
 echo "Rate limiting"

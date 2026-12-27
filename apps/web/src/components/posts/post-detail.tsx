@@ -63,6 +63,7 @@ export function PostDetail({
   canApprove,
   utm,
   workspaceTz,
+  results,
 }: {
   post: PostDTO;
   jobs: PublishJobDTO[];
@@ -78,6 +79,8 @@ export function PostDetail({
   /** The workspace's UTM rules, so the preview shows the links as they go out. */
   utm?: UtmSettings;
   workspaceTz: string;
+  /** The post's numbers (Analytics), rendered on the server. */
+  results?: React.ReactNode;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -252,6 +255,8 @@ export function PostDetail({
               ))}
             </ul>
           </Card>
+
+          {results}
 
           <Card className="px-5 py-2">
             <Facts

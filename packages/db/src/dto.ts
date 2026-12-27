@@ -1,4 +1,4 @@
-import { UTM_DEFAULTS, type AccountStatus, type AccountUtm, type PlatformId, type Role } from "@posthub/core";
+import { SHORT_LINK_DEFAULTS, UTM_DEFAULTS, type AccountStatus, type AccountUtm, type PlatformId, type Role } from "@posthub/core";
 import type { IAccount, IAccountGroup, IPostingWindow, IWorkspace } from "./models";
 
 /**
@@ -103,6 +103,7 @@ export function toWorkspaceDTO(w: IWorkspace): WorkspaceDTO {
         domains: [...(s.utm?.domains ?? [])],
         platforms: { ...UTM_DEFAULTS.platforms, ...(s.utm?.platforms ?? {}) },
       },
+      shortLinks: { ...SHORT_LINK_DEFAULTS, ...(s.shortLinks ?? {}), platforms: { ...SHORT_LINK_DEFAULTS.platforms, ...(s.shortLinks?.platforms ?? {}) } },
       altTextPolicy: s.altTextPolicy,
       stripMediaMetadata: s.stripMediaMetadata ?? true,
       jitterMinutes: { min: s.jitterMinutes.min, max: s.jitterMinutes.max },

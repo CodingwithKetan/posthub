@@ -123,10 +123,11 @@ const URL_RE = /https?:\/\/[^\s<>"'`)\]]+/g;
 const TRAIL = /[.,;:!?…]+$/;
 
 /**
- * Tag every own-domain URL in a piece of text. `html`: the text is HTML (Telegram), so & is
- * written &amp;. Markdown images (![alt](url)) are left alone.
+ * Rewrite every URL in a piece of text with fn (UTM tags, short links). `html`: the text is HTML
+ * (Telegram), so fn sees & where the text has &amp;, and its answer is written back escaped.
+ * Markdown images (![alt](url)) are left alone.
  */
-export function tagText(text: string, utm: UtmRender, campaign: string, opts: { html?: boolean } = {}): string {
+export function mapUrls(text: string, fn: (url: string) => string, opts: { html?: boolean } = {}): string {
   if (!text) return text;
   const images: string[] = [];
   const masked = text.replace(/!\[[^\]]*\]\([^)]*\)/g, (m) => {
@@ -138,10 +139,22 @@ export function tagText(text: string, utm: UtmRender, campaign: string, opts: { 
     const url = trail ? raw.slice(0, -trail.length) : raw;
     if (opts.html) {
       const plain = url.replace(/&amp;/g, "&");
-      const tagged = tagUrl(plain, utm, campaign);
-      return (tagged === plain ? url : tagged.replace(/&/g, "&amp;")) + trail;
+      const next = fn(plain);
+      return (next === plain ? url : next.replace(/&/g, "&amp;")) + trail;
     }
-    return tagUrl(url, utm, campaign) + trail;
+    return fn(url) + trail;
   });
   return out.replace(/\u0000(\d+)\u0000/g, (_, i: string) => images[Number(i)]!);
+}
+
+/** Every distinct URL in a piece of text, as mapUrls would see it. */
+export function urlsIn(text: string, opts: { html?: boolean } = {}): string[] {
+  const found = new Set<string>();
+  mapUrls(text, (u) => (found.add(u), u), opts);
+  return [...found];
+}
+
+/** Tag every own-domain URL in a piece of text (see mapUrls). */
+export function tagText(text: string, utm: UtmRender, campaign: string, opts: { html?: boolean } = {}): string {
+  return mapUrls(text, (u) => tagUrl(u, utm, campaign), opts);
 }

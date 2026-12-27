@@ -21,7 +21,13 @@
 //   Expired Page                              its Page token is rejected when posting (code 190)
 //   Viewer Page                               the person can only view it (can't be added)
 //
+// Analytics: a post's numbers grow with its age (views, reach, reactions, comments, shares,
+// clicks; Instagram likes, comments, saves). Pages and Instagram accounts have follower counts.
+// Impressions metrics are refused, as Meta does since 2026.
+//
 // GET  /posts[?target=<page or ig id>]   what was posted, newest last
+// POST /legacy-scopes [on=false]         tokens checked from now on lack the insights permissions
+//                                        (an account connected before Analytics)
 // GET  /fetched                          media downloaded from PostHub's public links
 // POST /next-login  {"deny":true}        the next sign-in is canceled by the person
 // POST /reset                            forget everything
@@ -32,7 +38,10 @@ const PORT = Number(process.env.PORT ?? 11700);
 const HOST = process.env.HOST ?? "127.0.0.1";
 const APP_ID = process.env.FAKE_META_APP_ID ?? "1234567890";
 const APP_SECRET = process.env.FAKE_META_APP_SECRET ?? "0123456789abcdef0123456789abcdef";
-const SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "business_management", "instagram_basic", "instagram_content_publish", "instagram_manage_comments"];
+const BASE_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "business_management", "instagram_basic", "instagram_content_publish", "instagram_manage_comments"];
+const INSIGHT_SCOPES = ["read_insights", "instagram_manage_insights"];
+let legacyScopes = false;
+const scopesNow = () => (legacyScopes ? BASE_SCOPES : [...BASE_SCOPES, ...INSIGHT_SCOPES]);
 const DAY = 86400;
 
 const PAGES = [
@@ -104,6 +113,17 @@ function record(target, kind, fields) {
   return row;
 }
 
+/** A post's numbers, growing with its age (minutes since it went out), the same on every read. */
+function numbers(id, at) {
+  const minutes = Math.max(1, (Date.now() - Date.parse(at)) / 60_000);
+  let h = 0;
+  for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 997;
+  const views = Math.round(60 + Math.min(minutes, 43_200) * 1.3 + h);
+  return { views, reach: Math.round(views * 0.72), reactions: Math.floor(views / 15), likes: Math.floor(views / 14), comments: Math.floor(views / 50), shares: Math.floor(views / 80), saves: Math.floor(views / 90), clicks: Math.floor(views / 30) };
+}
+const insight = (name, value) => ({ name, period: "lifetime", values: [{ value }], title: name, id: `x/insights/${name}/lifetime` });
+const BAD_METRIC = () => gErr(100, "(#100) The value must be a valid insights metric");
+
 // ---- the API ----
 async function graph(method, path, p, files, socket) {
   // The sign-in token endpoints use the app's credentials, not a user token.
@@ -135,7 +155,7 @@ async function graph(method, path, p, files, socket) {
     const valid = userTokens.has(input) || (page && behaviour(page.name) !== "expired");
     return json(200, {
       data: valid
-        ? { app_id: APP_ID, type: page ? "PAGE" : "USER", is_valid: true, scopes: SCOPES, expires_at: page ? 0 : now + 60 * DAY, data_access_expires_at: now + 90 * DAY, user_id: "9000000001", ...(page ? { profile_id: page.id } : {}) }
+        ? { app_id: APP_ID, type: page ? "PAGE" : "USER", is_valid: true, scopes: scopesNow(), expires_at: page ? 0 : now + 60 * DAY, data_access_expires_at: now + 90 * DAY, user_id: "9000000001", ...(page ? { profile_id: page.id } : {}) }
         : { app_id: APP_ID, is_valid: false, error: { code: 190, message: "Error validating access token: The session has been invalidated because the user changed their password." }, scopes: [] },
     });
   }
@@ -167,12 +187,17 @@ async function graph(method, path, p, files, socket) {
   const segs = path.split("/");
   const [id, edge] = segs;
   const obj = containers.get(id) ?? media.get(id);
-  const ownsIt = id === page.id || (page.ig && id === page.ig.id) || (obj && obj.ig === page.ig?.id);
+  // A Page post or video this fake made (a photo post answers by its post id).
+  const fbPost = posts.find((x) => x.target === page.id && x.id === id);
+  const ownsIt = id === page.id || (page.ig && id === page.ig.id) || (obj && obj.ig === page.ig?.id) || !!fbPost;
   if (!ownsIt) return gErr(10, "(#10) The user does not have permission to act on this object.", {}, 403);
 
   // ---- Facebook Page ----
   if (id === page.id) {
-    if (method === "GET" && !edge) return json(200, { id: page.id, name: page.name });
+    if (method === "GET" && !edge) {
+      const followers = 5200 + Number(page.id.slice(-2)) * 100 + posts.filter((x) => x.target === page.id).length * 9;
+      return json(200, { id: page.id, name: page.name, ...(String(p.fields ?? "").includes("followers_count") ? { followers_count: followers, fan_count: followers } : {}) });
+    }
     if (method === "POST" && edge === "feed") {
       if (!p.message && !p.link && !Object.keys(p).some((k) => k.startsWith("attached_media"))) return gErr(100, "(#100) Missing message or attachment.");
       const attached = Object.keys(p)
@@ -203,10 +228,33 @@ async function graph(method, path, p, files, socket) {
     }
   }
 
+  // ---- Facebook post and video numbers ----
+  if (fbPost && method === "GET") {
+    const n = numbers(fbPost.id, fbPost.at);
+    if (!edge) return json(200, { id, shares: { count: n.shares }, reactions: { data: [], summary: { total_count: n.reactions } }, comments: { data: [], summary: { total_count: n.comments, order: "chronological" } } });
+    if (edge === "insights" || edge === "video_insights") {
+      if (legacyScopes) return gErr(10, "(#10) Requires read_insights permission", {}, 403);
+      const want = String(p.metric ?? "").split(",").filter(Boolean);
+      const known = {
+        post_media_view: n.views,
+        post_total_media_view_unique: n.reach,
+        post_clicks: n.clicks,
+        total_video_views: n.views,
+        total_video_reactions_by_type_total: { like: n.reactions - Math.floor(n.reactions / 4), love: Math.floor(n.reactions / 4) },
+        total_video_stories_by_action_type: { share: n.shares, like: n.likes, comment: n.comments },
+      };
+      if (want.some((m) => !(m in known))) return BAD_METRIC();
+      return json(200, { data: want.map((m) => insight(m, known[m])) });
+    }
+  }
+
   // ---- Instagram ----
   const ig = page.ig;
   if (ig && id === ig.id) {
-    if (method === "GET" && !edge) return json(200, { id: ig.id, username: ig.username, name: ig.name });
+    if (method === "GET" && !edge) {
+      const followers = 3400 + [...media.values()].filter((m) => m.ig === ig.id).length * 11;
+      return json(200, { id: ig.id, username: ig.username, name: ig.name, ...(String(p.fields ?? "").includes("followers_count") ? { followers_count: followers } : {}) });
+    }
     if (method === "GET" && edge === "content_publishing_limit") {
       const since = Date.now() - DAY * 1000;
       const used = [...media.values()].filter((m) => m.ig === ig.id && Date.parse(m.timestamp) > since).length;
@@ -234,7 +282,8 @@ async function graph(method, path, p, files, socket) {
       c.status = "PUBLISHED";
       const mid = newId("179");
       const caption = c.params.caption ?? "";
-      media.set(mid, { ig: ig.id, caption, permalink: `https://www.instagram.com/p/FAKE${mid.slice(-8)}/`, timestamp: new Date().toISOString(), container: p.creation_id });
+      const product = c.params.media_type === "STORIES" ? "STORY" : c.params.media_type === "REELS" ? "REELS" : "FEED";
+      media.set(mid, { ig: ig.id, caption, permalink: `https://www.instagram.com/p/FAKE${mid.slice(-8)}/`, timestamp: new Date().toISOString(), container: p.creation_id, product });
       const children = c.params.children ? c.params.children.split(",").map((k) => containers.get(k)?.params) : [c.params];
       record(ig.id, (c.params.media_type ?? "IMAGE").toLowerCase(), {
         id: mid,
@@ -261,7 +310,18 @@ async function graph(method, path, p, files, socket) {
     return json(200, { id, status_code: c.status, status: c.status === "FINISHED" ? "Finished: Media has been uploaded and it is ready to be published." : c.status });
   }
   const m = media.get(id);
-  if (m && method === "GET" && !edge) return json(200, { id, permalink: m.permalink, caption: m.caption, timestamp: m.timestamp });
+  if (m && method === "GET" && !edge) {
+    const n = numbers(id, m.timestamp);
+    return json(200, { id, permalink: m.permalink, caption: m.caption, timestamp: m.timestamp, media_product_type: m.product ?? "FEED", like_count: n.likes, comments_count: n.comments });
+  }
+  if (m && method === "GET" && edge === "insights") {
+    if (legacyScopes) return gErr(10, "(#10) Application does not have permission for this action", {}, 403);
+    const n = numbers(id, m.timestamp);
+    const known = m.product === "STORY" ? { views: n.views, reach: n.reach, shares: n.shares, replies: n.comments } : { views: n.views, reach: n.reach, likes: n.likes, comments: n.comments, saved: n.saves, shares: n.shares };
+    const want = String(p.metric ?? "").split(",").filter(Boolean);
+    if (want.some((k) => !(k in known))) return gErr(100, "(#100) Incompatible metric for this media type");
+    return json(200, { data: want.map((k) => insight(k, known[k])) });
+  }
   if (m && method === "POST" && edge === "comments") {
     if (!p.message) return gErr(100, "(#100) Missing message.");
     const cm = newId("178");
@@ -288,6 +348,11 @@ const server = http.createServer(async (req, res) => {
     denyNext = true;
     return send(json(200, { ok: true, ...p }));
   }
+  if (req.method === "POST" && url.pathname === "/legacy-scopes") {
+    const { p } = await readParams(req, url).catch(() => ({ p: {} }));
+    legacyScopes = p.on !== "false" && p.on !== false;
+    return send(json(200, { ok: true, legacyScopes }));
+  }
   if (req.method === "POST" && url.pathname === "/reset") {
     codes = new Map();
     userTokens = new Set();
@@ -296,6 +361,7 @@ const server = http.createServer(async (req, res) => {
     posts = [];
     fetched = [];
     denyNext = false;
+    legacyScopes = false;
     return send(json(200, { ok: true }));
   }
 

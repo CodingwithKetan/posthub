@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppError, can, getAt, type WhatsAppTemplateDef } from "@posthub/core";
-import { getAccountsMeta, getPost, getWorkspace, listMediaAssets } from "@posthub/db";
+import { getAccountsMeta, getPost, getWorkspace, listMediaAssets, postStatsFor } from "@posthub/db";
+import { PostResults } from "@/components/analytics/post-results";
 import { PostDetail } from "@/components/posts/post-detail";
 import { Notice, Page, PageHeader } from "@/components/ui/misc";
 import { requireContext } from "@/server/session";
@@ -24,7 +25,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
     if (err instanceof AppError && (err.code === "not_found" || err.code === "invalid")) notFound();
     throw err;
   });
-  const workspace = await getWorkspace(ws);
+  const [workspace, stats] = await Promise.all([getWorkspace(ws), can(ctx.role, "analytics:read") ? postStatsFor(ws, id) : []]);
+  const names = Object.fromEntries(jobs.filter((j) => j.account).map((j) => [j.accountId, { name: j.account!.displayName, platform: j.platform }]));
   const mediaIds = ((post.package.media ?? []) as Array<{ assetId?: string }>).map((m) => m.assetId).filter((x): x is string => !!x);
   const assets = mediaIds.length ? await listMediaAssets(ws, mediaIds) : [];
   // The WhatsApp preview needs the template's text, kept with the number it was synced from.
@@ -52,6 +54,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         canApprove={can(ctx.role, "post:approve")}
         utm={workspace.settings.utm}
         workspaceTz={workspace.settings.timezone}
+        results={stats.length ? <PostResults postId={post.id} rows={stats} names={names} /> : undefined}
       />
     </Page>
   );

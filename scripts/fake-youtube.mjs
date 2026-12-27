@@ -25,6 +25,9 @@
 //   Limited Kitchen   the person unticks "manage your YouTube account" (no captions/playlists)
 //   No Channel        a Google account without a YouTube channel
 //
+// Analytics: videos.list part=statistics gives views, likes and comments that grow with the
+// video's age; channels.list part=statistics (mine=true or id=) gives the subscriber count.
+//
 // GET  /sent                    uploaded videos with their thumbnail, captions and playlists
 // POST /next-login {"deny":true}  the next sign-in is canceled by the person
 // POST /expire-sessions         every upload session in progress is forgotten (404 on resume)
@@ -96,6 +99,12 @@ function videoResource(v, parts = ["snippet", "status"]) {
   if (parts.includes("snippet")) out.snippet = { ...v.meta.snippet, channelId: v.channelId };
   if (parts.includes("status")) out.status = { ...v.meta.status, uploadStatus: v.uploadStatus, ...(v.rejectionReason ? { rejectionReason: v.rejectionReason } : {}) };
   if (parts.includes("processingDetails")) out.processingDetails = { processingStatus: v.processingStatus };
+  if (parts.includes("statistics")) {
+    const minutes = Math.max(1, (Date.now() - Date.parse(v.uploadedAt)) / 60_000);
+    const views = Math.round(25 + Math.min(minutes, 43_200) * 0.8);
+    // The API sends these as strings.
+    out.statistics = { viewCount: String(views), likeCount: String(Math.floor(views / 20)), favoriteCount: "0", commentCount: String(Math.floor(views / 90)) };
+  }
   return out;
 }
 
@@ -211,8 +220,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && path === "/youtube/v3/channels") {
       const a = authed(req, res);
       if (!a) return;
-      if (q.get("mine") !== "true") return gErr(res, 400, "invalidParameter", "Only mine=true is faked.");
       const c = a.acct.channel;
+      if (q.get("mine") !== "true" && !(c && q.get("id") === c.id)) return gErr(res, 400, "invalidParameter", "Only mine=true or this channel's id is faked.");
+      if ((q.get("part") ?? "").split(",").includes("statistics")) {
+        const n = [...videos.values()].filter((v) => v.channelId === c?.id).length;
+        return send(res, 200, { kind: "youtube#channelListResponse", items: c ? [{ kind: "youtube#channel", id: c.id, statistics: { viewCount: "0", subscriberCount: String(860 + n * 5), hiddenSubscriberCount: false, videoCount: String(n) } }] : [] });
+      }
       return send(res, 200, {
         kind: "youtube#channelListResponse",
         items: c ? [{ kind: "youtube#channel", id: c.id, snippet: { title: c.title, customUrl: c.handle ?? undefined, thumbnails: { default: { url: `https://yt3.example.invalid/${c.id}.jpg` } } }, status: { longUploadsStatus: "allowed" } }] : [],

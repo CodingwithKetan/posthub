@@ -18,7 +18,15 @@ import { networkCode } from "../youtube/api";
 /** Self-serve app: "Sign in with LinkedIn using OpenID Connect" + "Share on LinkedIn". */
 export const LINKEDIN_MEMBER_SCOPES = ["openid", "profile", "w_member_social"] as const;
 /** An app approved for the Community Management API: the person, their Pages, posting as both. */
-export const LINKEDIN_PAGE_SCOPES = ["r_basicprofile", "w_member_social", "w_organization_social", "r_organization_social", "rw_organization_admin"] as const;
+export const LINKEDIN_PAGE_SCOPES = [
+  "r_basicprofile",
+  "w_member_social",
+  "w_organization_social",
+  "r_organization_social",
+  "rw_organization_admin", // also a Page's post numbers and follower count (Analytics)
+  "r_member_postAnalytics", // Analytics: the person's own post numbers
+  "r_member_profileAnalytics", // Analytics: the person's follower count
+] as const;
 
 /** Page roles that may post (Posts API: w_organization_social). */
 const POSTING_ROLES = new Set(["ADMINISTRATOR", "CONTENT_ADMINISTRATOR", "CONTENT_ADMIN"]);

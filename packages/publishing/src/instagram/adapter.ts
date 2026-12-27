@@ -294,5 +294,6 @@ async function finish(api: Api, p: InstagramPayload, progress: JobProgress, medi
       notes.push(`The hashtags couldn’t be added as the first comment${err instanceof PublishError ? `: ${err.message}` : "."} Add them by hand if you want them.`);
     }
   }
-  return { externalId: mediaId, url, notes: notes.length ? notes : undefined };
+  // kind: Analytics reads a Story's numbers before they disappear (24 hours).
+  return { externalId: mediaId, url, extra: { kind: p.kind }, notes: notes.length ? notes : undefined };
 }

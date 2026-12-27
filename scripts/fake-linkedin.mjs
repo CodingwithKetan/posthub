@@ -24,6 +24,9 @@
 //     Viewer Co      Analyst (can't post)
 //   Dev Iyer   no Pages
 // The same text twice from the same author is refused as a duplicate (as LinkedIn does).
+// Analytics: organizationalEntityShareStatistics (Page posts, admins only), memberCreatorPostAnalytics
+// (profile posts, one metric per call), networkSizes and memberFollowersCount. Numbers grow with
+// a post's age; a post with no activity yet (under 2 minutes old) is left out, as LinkedIn does.
 //
 // GET  /sent                         posts, with what members see (escapes removed) and the uploads
 // POST /next-login {"deny":true}     the next sign-in is canceled by the person
@@ -52,7 +55,17 @@ const ORGS = [
   { id: "1004", name: "Drop Diner", vanity: "drop-diner", role: "ADMINISTRATOR" },
   { id: "1005", name: "Viewer Co", vanity: "viewer-co", role: "ANALYST" },
 ];
-const KNOWN_SCOPES = new Set(["openid", "profile", "email", "r_basicprofile", "w_member_social", "w_organization_social", "r_organization_social", "rw_organization_admin"]);
+const KNOWN_SCOPES = new Set(["openid", "profile", "email", "r_basicprofile", "w_member_social", "w_organization_social", "r_organization_social", "rw_organization_admin", "r_member_postAnalytics", "r_member_profileAnalytics"]);
+
+/** A post's lifetime numbers, growing with its age; null while it has had no activity. */
+function liNumbers(post) {
+  const minutes = (Date.now() - Date.parse(post.at)) / 60_000;
+  if (minutes < 2) return null;
+  const impressions = Math.round(30 + Math.min(minutes, 43_200) * 1.1);
+  return { impressionCount: impressions, uniqueImpressionsCount: Math.round(impressions * 0.8), clickCount: Math.floor(impressions / 25), likeCount: Math.floor(impressions / 18), commentCount: Math.floor(impressions / 70), shareCount: Math.floor(impressions / 120) };
+}
+/** "List(a,b)" (as Rest.li sends it, already URL-decoded) → [a, b]. */
+const restList = (v) => (/^List\((.*)\)$/.exec(v ?? "")?.[1] ?? "").split(",").filter(Boolean).map((x) => decodeURIComponent(x));
 const POSTING = new Set(["ADMINISTRATOR", "CONTENT_ADMINISTRATOR"]);
 const behaviour = (orgId) => ORGS.find((o) => o.id === orgId)?.name.split(" ")[0].toLowerCase() ?? "none";
 
@@ -338,6 +351,43 @@ const server = http.createServer(async (req, res) => {
         if (o) results[id] = { id: Number(o.id), localizedName: o.name, vanityName: o.vanity };
       }
       return send(res, 200, { results, statuses: {}, errors: {} });
+    }
+
+    // --- analytics ---
+    if (req.method === "GET" && path === "/rest/organizationalEntityShareStatistics") {
+      const org = /^urn:li:organization:(\d+)$/.exec(q.get("organizationalEntity") ?? "")?.[1];
+      if (q.get("q") !== "organizationalEntity" || !org) return liErr(res, 400, "organizationalEntity is required");
+      if (!t.scopes.includes("rw_organization_admin")) return liErr(res, 403, "Not enough permissions to access: organizationalEntityShareStatistics.FINDER-organizationalEntity");
+      if (t.member !== "aSmoke01" || roles.get(org) !== "ADMINISTRATOR") return liErr(res, 403, "Not enough permissions to access: organizationalEntityShareStatistics (member is not an ADMINISTRATOR)");
+      const kind = q.get("shares") ? "share" : "ugcPost";
+      const elements = [];
+      for (const urn of restList(q.get("shares") ?? q.get("ugcPosts"))) {
+        const p = posts.find((x) => x.urn === urn && x.author === `urn:li:organization:${org}`);
+        const n = p && liNumbers(p);
+        if (n) elements.push({ organizationalEntity: `urn:li:organization:${org}`, [kind]: urn, totalShareStatistics: { ...n, engagement: (n.clickCount + n.likeCount + n.commentCount + n.shareCount) / n.impressionCount } });
+      }
+      return send(res, 200, { paging: { count: 10, start: 0, links: [] }, elements });
+    }
+    if (req.method === "GET" && path === "/rest/memberCreatorPostAnalytics") {
+      if (!t.scopes.includes("r_member_postAnalytics")) return liErr(res, 403, "Not enough permissions to access: memberCreatorPostAnalytics.FINDER-entity");
+      const m = /^\((share|ugc):(.+)\)$/.exec(q.get("entity") ?? "");
+      const type = q.get("queryType");
+      if (q.get("q") !== "entity" || !m || !["IMPRESSION", "MEMBERS_REACHED", "RESHARE", "REACTION", "COMMENT"].includes(type ?? "")) return liErr(res, 400, "Unsupported entity or queryType");
+      const urn = decodeURIComponent(m[2]);
+      const p = posts.find((x) => x.urn === urn && x.author === `urn:li:person:${t.member}`);
+      const n = p && liNumbers(p);
+      const count = !n ? 0 : { IMPRESSION: n.impressionCount, MEMBERS_REACHED: n.uniqueImpressionsCount, RESHARE: n.shareCount, REACTION: n.likeCount, COMMENT: n.commentCount }[type];
+      return send(res, 200, { paging: { count: 10, start: 0, links: [] }, elements: [{ count, metricType: type, targetEntity: { [m[1] === "ugc" ? "ugcPost" : "share"]: urn } }] });
+    }
+    if (req.method === "GET" && path.startsWith("/rest/networkSizes/")) {
+      const org = /^urn:li:organization:(\d+)$/.exec(decodeURIComponent(path.slice("/rest/networkSizes/".length)))?.[1];
+      if (!org || q.get("edgeType") !== "COMPANY_FOLLOWED_BY_MEMBER") return liErr(res, 400, "Unsupported networkSizes request");
+      return send(res, 200, { firstDegreeSize: 2100 + Number(org) % 100 * 13 + posts.filter((x) => x.author === `urn:li:organization:${org}`).length * 4 });
+    }
+    if (req.method === "GET" && path === "/rest/memberFollowersCount") {
+      if (!t.scopes.includes("r_member_profileAnalytics")) return liErr(res, 403, "Not enough permissions to access: memberFollowersCount.FINDER-me");
+      if (q.get("q") !== "me") return liErr(res, 400, "Unsupported finder");
+      return send(res, 200, { paging: { count: 10, start: 0, links: [] }, elements: [{ memberFollowersCount: 640 + posts.filter((x) => x.author === `urn:li:person:${t.member}`).length * 3 }] });
     }
 
     // --- images ---

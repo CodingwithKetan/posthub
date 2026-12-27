@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Users } from "lucide-react";
 import { notFound } from "next/navigation";
-import { AppError, PLATFORM_INFO, can, isTelegramGroup, youtubeQuotaResetsAt, type MembersReadState, type WhatsAppTemplateDef } from "@posthub/core";
-import { getAccount, getAccountsMeta, getWorkspace, listGroups } from "@posthub/db";
+import { AppError, FOLLOWER_PLATFORMS, PLATFORM_INFO, can, isTelegramGroup, localParts, statsNeedReconnect, youtubeQuotaResetsAt, type MembersReadState, type WhatsAppTemplateDef } from "@posthub/core";
+import { followerSeries, getAccount, getAccountsMeta, getWorkspace, listGroups } from "@posthub/db";
+import { FollowersCard } from "@/components/analytics/followers-card";
 import { getEnv } from "@posthub/env";
 import { publicMediaTarget } from "@posthub/media";
 import { WhatsAppTemplates } from "@/components/accounts/whatsapp-templates";
@@ -41,6 +42,9 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const mediumApi = account.platform === "medium" && meta.mode === "api";
   const tgGroup = account.platform === "telegram" && isTelegramGroup(meta.chatType) && can(ctx.role, "audience:read");
   const members = (meta.members as MembersReadState | undefined) ?? null;
+  const counts = FOLLOWER_PLATFORMS.includes(account.platform) && !account.isSample;
+  const since = localParts(new Date(Date.now() - 30 * 86_400_000), workspace.settings.timezone).date;
+  const followers = counts ? await followerSeries(ctx.workspace.id, account.id, since) : [];
 
   return (
     <Page>
@@ -94,6 +98,15 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
               </span>
               <ChevronRight className="size-4 text-ink-3 group-hover:text-ink" aria-hidden />
             </Link>
+          )}
+          {counts && (
+            <FollowersCard
+              platform={account.platform}
+              accountId={account.id}
+              series={followers}
+              reconnect={statsNeedReconnect(account.platform, account.scopes, account.linkedinKind)}
+              label={account.platform === "telegram" && isTelegramGroup(meta.chatType) ? "Members" : undefined}
+            />
           )}
           <section aria-labelledby="connection-heading" className="rounded-xl border bg-surface p-5 shadow-card">
             <h2 id="connection-heading" className="mb-2 text-lg font-semibold">Connection</h2>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "next-auth/react";
-import { BookUser, Building2, CalendarClock, CalendarDays, ChevronsUpDown, FileText, Layers, LayoutDashboard, LogOut, PenSquare, ScrollText, Settings, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
+import { BarChart3, BookUser, Building2, CalendarClock, CalendarDays, ChevronsUpDown, FileText, Layers, LayoutDashboard, LogOut, PenSquare, ScrollText, Settings, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import { can, type Permission, type Role } from "@posthub/core";
 import { Avatar } from "@/components/ui/avatar";
 import { Logo } from "@/components/ui/logo";
@@ -22,6 +22,7 @@ const NAV = [
       { href: "/calendar", label: "Calendar", icon: CalendarDays, match: /^\/calendar(\/|$)/ },
       { href: "/posts", label: "Posts", icon: CalendarClock, match: /^\/posts(\/|$)/ },
       { href: "/approvals", label: "Approvals", icon: ShieldCheck, match: /^\/approvals(\/|$)/ },
+      { href: "/analytics", label: "Analytics", icon: BarChart3, match: /^\/analytics(\/|$)/, permission: "analytics:read" as Permission },
       { href: "/accounts", label: "Accounts", icon: UsersRound, match: /^\/accounts(\/(?!groups)[^/]+)?$/ },
       { href: "/accounts/groups", label: "Groups", icon: Layers, match: /^\/accounts\/groups(\/|$)/ },
       { href: "/contacts", label: "Contacts", icon: BookUser, match: /^\/contacts(\/|$)/ },

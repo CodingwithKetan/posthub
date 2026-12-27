@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Email, LanguageTag, ObjectId, TimeZone } from "./primitives";
 import { ROLES } from "./rbac";
 import { AccountUtmInput, UtmSettingsInput } from "./utm";
+import { ShortLinkSettingsInput } from "./analytics";
 
 const Hashtag = z
   .string()
@@ -98,6 +99,8 @@ export const WorkspaceSettingsInput = z
     /** Every AI-written field must be read and accepted before publishing (the brief's review toggle). */
     requireAiReview: z.boolean(),
     utm: UtmSettingsInput,
+    /** PostHub short links that count clicks (see analytics.ts). */
+    shortLinks: ShortLinkSettingsInput,
     altTextPolicy: z.enum(["block", "warn"]),
     stripMediaMetadata: z.boolean(),
     jitterMinutes: z

@@ -21,3 +21,4 @@ export * from "./platform/linkedin";
 export * from "./contacts";
 export * from "./members";
 export * from "./utm";
+export * from "./analytics";

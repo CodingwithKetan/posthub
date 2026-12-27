@@ -49,6 +49,7 @@ export const renderOptions = (account: AdapterAccount, opts: ValidateOptions) =>
   altPolicy: opts.altPolicy,
   account: { signature: account.defaultSignature, hashtags: account.defaultHashtags },
   utm: account.utm ?? null,
+  shortLink: account.shortLink ?? null,
   assets: Object.fromEntries(
     Object.entries(opts.assets).map(([id, a]: [string, PublishAsset | undefined]) => [id, a ? { sizeBytes: a.sizeBytes, ...(a.video ? { video: { ...a.video, durationSec: a.video.durationSec } } : {}) } : undefined]),
   ),
@@ -150,7 +151,8 @@ export const facebookAdapter: PlatformAdapter<FacebookPayload, FacebookTokens> =
     if (payload.message) form.set("description", payload.message);
     if (payload.title) form.set("title", payload.title.slice(0, 255));
     const r = await g<{ id: string }>(`${payload.pageId}/videos`, { form, video: true, timeoutMs: VIDEO_TIMEOUT });
-    return { externalId: r.id, url: `https://www.facebook.com/${payload.pageId}/videos/${r.id}` };
+    // kind: Analytics reads a video's numbers from its video insights, not the post's.
+    return { externalId: r.id, url: `https://www.facebook.com/${payload.pageId}/videos/${r.id}`, extra: { kind: "video" } };
   },
 
   async verify(account, tokens, ctx): Promise<HealthResult> {

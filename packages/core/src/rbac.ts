@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   "ai:use",
   "contact:manage", // WhatsApp contacts and lists: phone numbers, opt-ins
   "audience:read", // member lists of the workspace's own Telegram groups (names, @usernames)
+  "analytics:read", // post results, followers, link clicks and reports
   "settings:ai", // AI connections and prompt templates
   "audit:read",
 ] as const;
@@ -20,8 +21,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 const MATRIX: Record<Role, ReadonlySet<Permission>> = {
   owner: new Set(PERMISSIONS),
-  editor: new Set<Permission>(["account:read", "group:manage", "post:write", "post:publish", "ai:use", "contact:manage"]),
-  approver: new Set<Permission>(["account:read", "post:write", "post:approve", "ai:use"]),
+  editor: new Set<Permission>(["account:read", "group:manage", "post:write", "post:publish", "ai:use", "contact:manage", "analytics:read"]),
+  approver: new Set<Permission>(["account:read", "post:write", "post:approve", "ai:use", "analytics:read"]),
 };
 
 export function can(role: Role, permission: Permission): boolean {

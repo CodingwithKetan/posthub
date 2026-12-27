@@ -151,6 +151,13 @@ export function adapterContext(deps: {
     linkedin: linkedinConfigFromEnv(),
     linkPreview: fetchPagePreview,
     fetchImage: (url) => fetchPublicImage(url),
+    shortLinkBase: (getEnv().SHORT_LINK_BASE_URL ?? getEnv().APP_URL).replace(/\/+$/, ""),
     ...deps,
   };
 }export { SafeFetchError, checkPublicUrl, fetchPagePreview, fetchPublicImage, isPublicAddress, parseHead, type LinkPreview } from "./net/safe-fetch";
+
+export { backfillStats, readDueStats, readFollowers, readStatsGroup, telegramPostsReaderFromEnv, RECONNECT_NOTE, type StatsDeps, type StatRead, type StatsReader, type StatsAccount, type TelegramPostsReader } from "./stats";
+export { facebookStats, instagramStats } from "./meta/stats";
+export { youtubeStats } from "./youtube/stats";
+export { linkedinStats } from "./linkedin/stats";
+export { telegramStats, httpFakePostsReader } from "./telegram/stats";

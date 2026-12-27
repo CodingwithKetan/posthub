@@ -104,6 +104,8 @@ export function classifyGraphFailure(f: { status?: number; error?: GraphError | 
   if (code === 9007 || sub === 2207027) {
     return new PublishError("retryable", "not_ready", `${P} is still processing the media.`, { retryAfterMs: 30_000, countsAsAttempt: false });
   }
+  // Insights a Story or post doesn't have yet (fewer than 5 viewers): not a missing permission.
+  if (code === 10 && /not enough viewers/i.test(e.message ?? "")) return new PublishError("permanent", "too_few_viewers", `${P} shares these numbers once at least 5 people have seen it.`);
   if (code === 10 || (code >= 200 && code <= 299)) {
     const reason = `PostHub is missing a permission it needs on ${P}.${said} Reconnect and allow everything it asks for.`;
     return new PublishError("permanent", "no_rights", reason, { accountProblem: reason });
@@ -115,6 +117,7 @@ export function classifyGraphFailure(f: { status?: number; error?: GraphError | 
   }
   if (IG_MEDIA_REFUSED.has(sub) || code === 352 || code === 324 || code === 1363026) return new PublishError("permanent", "media_refused", `${P} refused the photo or video.${said}`);
   if (e.is_transient || code === 1 || code === 2 || status >= 500) return new PublishError("retryable", "meta_error", `${P} had a temporary problem on its side.${said} Trying again.`);
+  if (code === 100 && sub === 33) return new PublishError("permanent", "not_found", `${P} can’t find it: it was deleted, or PostHub can no longer see it.${said}`);
   if (code === 100) return new PublishError("permanent", "content_refused", `${P} refused the post.${said}`);
   return new PublishError("permanent", `meta_${code}${sub ? `_${sub}` : ""}`, `${P} refused the request.${said}`);
 }

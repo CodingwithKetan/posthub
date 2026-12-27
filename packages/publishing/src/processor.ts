@@ -25,6 +25,7 @@ import { logger } from "@posthub/log";
 import { PublishError, type AdapterContext } from "./adapter";
 import { publishAssetsFor } from "./assets";
 import { getAdapter } from "./registry";
+import { shortLinkerFor, type ShortLinker } from "./short-links";
 
 /** Per-account mutual exclusion and spacing. Redis in production, a Map in tests. */
 export interface Throttle {
@@ -94,8 +95,30 @@ export async function processPublishJob(publishJobId: string, holder: string, pe
         platformMeta: account.platformMeta ?? {},
         // Today's UTM rules (like the signature): links are tagged as the workspace says now.
         utm: utmFor(ws.settings.utm, account.platform, account),
+        shortLink: null as ((url: string) => string) | null,
       };
       const opts = { language: job.language, altPolicy: ws.settings.altTextPolicy, assets, publishAt: job.publishAt ?? null };
+
+      // Links become PostHub short links (clicks are counted), with the same codes on every retry.
+      let linker: ShortLinker | null;
+      try {
+        linker = await shortLinkerFor({
+          base: deps.ctx.shortLinkBase,
+          settings: ws.settings.shortLinks,
+          timezone: ws.settings.timezone,
+          job: { id: publishJobId, workspaceId: String(job.workspaceId), postId: String(job.postId) },
+          account: acct,
+          adapter: adapter as never,
+          pkg,
+          opts,
+        });
+      } catch (err) {
+        log.warn({ publishJobId, err }, "short links failed");
+        throw new PublishError("retryable", "short_links", "Couldn’t make the post’s short links. Nothing was sent; trying again shortly.");
+      }
+      if (linker) acct.shortLink = linker.fn;
+      // LinkedIn reads a link's page for its card: it must see the page, not the redirect.
+      const ctx = linker && deps.ctx.linkPreview ? { ...deps.ctx, linkPreview: (u: string) => deps.ctx.linkPreview!(linker.original(u)) } : deps.ctx;
 
       // The plan was checked when it was scheduled; check again with today's account settings.
       const errors = adapter.validate(pkg, acct, opts).filter((f) => f.severity === "error");
@@ -130,7 +153,7 @@ export async function processPublishJob(publishJobId: string, holder: string, pe
         },
         job: { id: publishJobId, postId: String(job.postId), workspaceId: String(job.workspaceId) },
       };
-      const result = await adapter.publish(payload, acct, tokens, job.idempotencyKey, deps.ctx, progress);
+      const result = await adapter.publish(payload, acct, tokens, job.idempotencyKey, ctx, progress);
       const status = await done({ kind: "published", externalId: result.externalId, url: result.url, extra: result.extra, notes: result.notes, ms: Date.now() - started });
       log.info({ publishJobId, externalId: result.externalId, ms: Date.now() - started }, "published");
       return status;

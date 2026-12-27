@@ -25,6 +25,7 @@ import { connectDb, isDuplicateKeyError, withTransaction } from "../connection";
 import { toDraftDTO, type DraftDTO } from "../dto-ai";
 import { toJobDTO, toPostDTO, toPostSummaryDTO, type PostDTO, type PostSummaryDTO, type PublishJobDTO } from "../dto-publishing";
 import { Account, ContentDraft, Post, PublishJob, type IJobHistory, type IPublishJob, type JobEvent } from "../models";
+import { seedPostStat } from "./analytics";
 import { recordAudit } from "./audit";
 import { whatsappJobStats, type WhatsAppJobStats } from "./contacts";
 
@@ -466,6 +467,7 @@ export async function resolveJob(workspaceId: string, actorId: string, jobId: st
       },
     );
     if (r.modifiedCount === 0) throw conflict("This account isn't waiting for a check");
+    await seedStats(j._id);
   } else if (!(await rerun(workspaceId, actorId, j, "needs_verification", "resolved_not_posted", "Confirmed as not posted; sending again.", now))) {
     throw conflict("This account isn't waiting for a check");
   }
@@ -601,7 +603,21 @@ export async function finishJob(jobId: string, outcome: JobOutcome, backoff: (at
   const r = await PublishJob.updateOne({ _id: j._id, status: "publishing" }, { $set: set, $push: pushHistory(event({ event: ev, attempt: j.attempts, message, ms: outcome.ms, at: now })) });
   if (r.modifiedCount === 0) throw conflict("Job is not publishing");
   await refreshPostStatus(j.postId);
+  if (next === "published") await seedStats(j._id);
   return next;
+}
+
+/**
+ * The published job's stats record. A failure here must not undo the publish: the worker's
+ * backfill makes any record that is missing.
+ */
+async function seedStats(jobId: Types.ObjectId): Promise<void> {
+  try {
+    const j = await PublishJob.findById(jobId, { workspaceId: 1, postId: 1, accountId: 1, platform: 1, finishedAt: 1, result: 1 }).lean();
+    if (j) await seedPostStat(j as never);
+  } catch {
+    // Left for the backfill.
+  }
 }
 
 /** Give a queued job back without trying it (the account is busy, or its media is still being made). */

@@ -34,6 +34,12 @@ In each use case, choose **Customize** and add these permissions. PostHub asks f
 | `instagram_basic` | read the linked Instagram account |
 | `instagram_content_publish` | publish to Instagram |
 | `instagram_manage_comments` | post hashtags as the first comment (optional feature) |
+| `read_insights` | Analytics: a Page post's views, reach and clicks, and the Page's followers |
+| `instagram_manage_insights` | Analytics: an Instagram post's views, reach, saves and shares |
+
+Pages and Instagram accounts connected before PostHub asked for the last two still publish; their
+numbers show **Reconnect** until someone signs in with Facebook again. What Analytics reads, and
+when: [analytics.md](analytics.md).
 
 ## 3. Facebook Login for Business
 

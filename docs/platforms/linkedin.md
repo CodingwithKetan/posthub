@@ -70,7 +70,13 @@ Page posting needs a **second app**, used *instead of* the first one:
    | `w_member_social` | post on the person's own profile too |
    | `w_organization_social` | post as a Page |
    | `r_organization_social` | read the Page's posts (checking a post went up) |
-   | `rw_organization_admin` | list the Pages the person administers, and their role |
+   | `rw_organization_admin` | list the Pages the person administers, and their role; Analytics reads each Page post's numbers and the Page's followers with it |
+   | `r_member_postAnalytics` | Analytics: views, reactions, comments and reshares of the person's own posts |
+   | `r_member_profileAnalytics` | Analytics: the person's follower count |
+
+   A Page's numbers need the person who signed in to be an **admin** of it (content admins can
+   post but not read them). Accounts added before PostHub asked for the two analytics scopes keep
+   posting and show **Reconnect** on their numbers. Details: [analytics.md](analytics.md).
 
 4. Add the same redirect URL (step 3), then put **this** app's keys in `.env`, with Pages on:
 

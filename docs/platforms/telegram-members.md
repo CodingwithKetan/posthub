@@ -85,13 +85,13 @@ leave the page while it runs.
 
 ```
 TELEGRAM_API_BASE=http://host.docker.internal:11600
-TELEGRAM_MEMBERS_FAKE_BASE=http://host.docker.internal:11600
+TELEGRAM_MTPROTO_FAKE_BASE=http://host.docker.internal:11600
 ```
 
-`TELEGRAM_MEMBERS_FAKE_BASE` is for the test double only: when it's set, the worker reads from it
+`TELEGRAM_MTPROTO_FAKE_BASE` is for the test double only: when it's set, the worker reads from it
 instead of Telegram. Group names (connect `@group_…` as a supergroup, `@basicgroup_…` as a basic
 group) choose what happens: `…big…` has 450 members, `…notadmin…` has the bot as a plain member,
 `…flood…` gets a 2-minute wait on its first read. Any other group has 12 members.
 
 The fake can't prove that teleproto talks to real Telegram. Do that once with a real group of
-yours: set the real id and hash, unset `TELEGRAM_MEMBERS_FAKE_BASE`, and read a small group.
+yours: set the real id and hash, unset `TELEGRAM_MTPROTO_FAKE_BASE`, and read a small group.

@@ -10,7 +10,8 @@ One dashboard to write (or AI-draft) a post once, check it against each platform
 - **Publishing:** now or scheduled, to many accounts at once, spread a few minutes apart, with retries, rate-limit handling and a status page per post.
 - **Team:** workspaces with roles (owner, editor, approver), an approvals queue with comments, and an audit log.
 - **Planning:** a dashboard of what needs you and what goes out next, and a calendar with drag-to-move.
-- **Link tracking:** UTM tags on links to your own domains, per platform and account.
+- **Analytics:** each post's views, reach and engagements read back from every platform, daily follower counts, and clicks on PostHub's own short links. Filter by period, client, platform or account, and hand a client a PDF report.
+- **Link tracking:** short links that count clicks (no IPs or cookies kept), and UTM tags on links to your own domains, per platform and account.
 - **Telegram group members:** owners can view and search the member list of the workspace's own Telegram groups, read by the group's own admin bot.
 - **Security:** platform tokens encrypted at rest (AES-256-GCM), never sent to the browser or written to logs.
 
@@ -32,6 +33,10 @@ Sample data for a café; the accounts and the group are test doubles.
 
 ![Calendar](docs/screenshots/calendar.png)
 
+**Analytics:** how posts did on every platform, with followers and link clicks, against the period before.
+
+![Analytics](docs/screenshots/analytics.png)
+
 <table>
   <tr>
     <td width="50%"><b>Approvals</b>: read the preview, approve or send back.<br><img src="docs/screenshots/approvals.png" alt="Approvals queue"></td>
@@ -40,6 +45,10 @@ Sample data for a café; the accounts and the group are test doubles.
   <tr>
     <td width="50%"><b>Accounts</b> on every platform, with their health and labels.<br><img src="docs/screenshots/accounts.png" alt="Accounts"></td>
     <td width="50%"><b>Group members</b> of your own Telegram groups, for owners.<br><img src="docs/screenshots/group-members.png" alt="Telegram group members"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>A client report</b>, laid out on A4 for "Save as PDF".<br><img src="docs/screenshots/report.png" alt="Analytics report"></td>
+    <td width="50%"><b>A post's results</b>, account by account, with Refresh.<br><img src="docs/screenshots/post-results.png" alt="A post's results"></td>
   </tr>
 </table>
 
@@ -63,9 +72,9 @@ Everything in containers instead: `docker compose --profile app up --build`.
 
 | Command | What it covers | Needs |
 | --- | --- | --- |
-| `pnpm test` | Unit tests: encryption, roles, platform rules and checks, previews, each platform adapter against a stubbed API, error handling, retries, UTM tagging | nothing |
-| `pnpm test:int` | Against a real MongoDB: workspace isolation, encrypted tokens, the publishing outbox, scheduling, approvals, contacts, member lists | `pnpm infra:up` |
-| `pnpm test:smoke` | 444 HTTP checks against a running app, end to end for every platform | running app + `pnpm seed:dev` |
+| `pnpm test` | Unit tests: encryption, roles, platform rules and checks, previews, each platform adapter and stats reader against a stubbed API, error handling, retries, UTM tagging, short links | nothing |
+| `pnpm test:int` | Against a real MongoDB: workspace isolation, encrypted tokens, the publishing outbox, scheduling, approvals, contacts, member lists, analytics totals and click counting | `pnpm infra:up` |
+| `pnpm test:smoke` | 503 HTTP checks against a running app, end to end for every platform, including each platform's numbers read back | running app + `pnpm seed:dev` |
 | `docker compose run --rm --no-deps -u root worker ./node_modules/.bin/vitest run --project unit packages/media` | The ffmpeg tests: probe, location stripping that keeps rotation, poster frames, transcoding under a size limit | the worker image |
 | `pnpm typecheck` | Every package | nothing |
 
@@ -75,7 +84,7 @@ No real platform account is needed to run the tests. The smoke run talks to the 
 
 ```
 apps/web        Next.js 16 App Router: pages + API route handlers
-apps/worker     Background process: media queue, publish queue, dispatcher, sweepers, account health check
+apps/worker     Background process: media queue, publish queue, dispatcher, sweepers, account health check, post numbers and follower counts
 packages/core   Pure code, no I/O: Content Package schema, platform rules and checks, renderPost, media plans, roles, text length
 packages/publishing  Adapter interface, platform adapters (Telegram, Facebook, Instagram, LinkedIn, YouTube, WhatsApp, Medium), planner, publish processor, queue and throttle
 packages/media  Storage, sharp, ffmpeg, signed media links, the media queue and its processors
@@ -110,6 +119,7 @@ Not done in this build; do these before it faces the internet:
 - Mongo and Redis have no auth in `docker-compose.yml`. They bind to 127.0.0.1 only, but enable auth anyway.
 - Put a TLS reverse proxy in front of web and set `APP_URL`/`NEXTAUTH_URL` to the https URL.
 - Set `ALLOW_SIGNUP=false` once your accounts exist.
+- Short links use `APP_URL` unless `SHORT_LINK_BASE_URL` names a short domain of your own that reaches the web app (see [docs/platforms/analytics.md](docs/platforms/analytics.md)). Links already posted need that domain to keep working.
 - Back up the Mongo volume and keep `ENCRYPTION_KEYS` somewhere safe. Without them every stored token must be reconnected.
 - The worker image ships dev dependencies (about 1 GB, kept for now so the ffmpeg tests run inside it). Prune it with `pnpm deploy` before production.
 
@@ -172,6 +182,14 @@ Sends **approved template messages** through the WhatsApp Cloud API to **contact
 3. **Accounts → Connect account → WhatsApp**: paste the token, the phone number ID and the WABA ID.
 4. **Contacts**: make a list, import a CSV or add people, each with where and when they opted in.
 5. Optional, for delivery receipts and STOP replies: set `WHATSAPP_WEBHOOK_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET`, and point Meta's webhook at `<public worker address>/webhooks/whatsapp`.
+
+### Analytics
+
+Works once the worker runs; nothing else to install. Step-by-step: [docs/platforms/analytics.md](docs/platforms/analytics.md).
+
+1. Facebook, Instagram and LinkedIn accounts connected before Analytics show **Reconnect** on their numbers: sign in again from the account's page to grant the new permissions.
+2. Telegram views need `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (the same as group members). Subscriber counts work without them.
+3. Optional: `SHORT_LINK_BASE_URL` for a short domain, and **Settings → Workspace → Short links** to choose the platforms.
 
 ### Medium (live, with a fallback)
 

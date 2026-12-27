@@ -20,7 +20,12 @@ export const META_SCOPES = [
   "instagram_basic", // read the linked Instagram account
   "instagram_content_publish", // publish to Instagram
   "instagram_manage_comments", // hashtags in the first comment
+  "read_insights", // Analytics: a Page post's views, reach and clicks
+  "instagram_manage_insights", // Analytics: an Instagram post's views, reach and saves
 ] as const;
+
+/** Rights Analytics needs. An account connected without one shows "Reconnect" for those numbers. */
+export const META_INSIGHTS_SCOPE = { facebook: "read_insights", instagram: "instagram_manage_insights" } as const;
 
 /** Page tasks that allow publishing. */
 const PUBLISH_TASKS = ["CREATE_CONTENT", "MANAGE"];

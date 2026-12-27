@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Model, type Types } from "mongoose";
-import { ACCOUNT_STATUSES, PLATFORMS, ROLES, UTM_DEFAULTS, type AccountStatus, type AccountUtm, type PlatformId, type Role, type UtmSettings } from "@posthub/core";
+import { ACCOUNT_STATUSES, PLATFORMS, ROLES, SHORT_LINK_DEFAULTS, UTM_DEFAULTS, type AccountStatus, type AccountUtm, type PlatformId, type Role, type ShortLinkSettings, type UtmSettings } from "@posthub/core";
 
 /**
  * Every tenant-owned collection carries workspaceId (access boundary) and createdBy (attribution).
@@ -57,6 +57,8 @@ export interface IWorkspace {
     requireAiReview: boolean;
     /** UTM parameters for links to the workspace's own domains (shape: UtmSettings in core). */
     utm: UtmSettings;
+    /** PostHub short links that count clicks (shape: ShortLinkSettings in core). */
+    shortLinks: ShortLinkSettings;
     altTextPolicy: "block" | "warn";
     /** Remove location and camera details from uploads before they are stored. */
     stripMediaMetadata: boolean;
@@ -75,6 +77,7 @@ const WorkspaceSchema = new Schema<IWorkspace>(
       requireApproval: { type: Boolean, default: true },
       requireAiReview: { type: Boolean, default: true },
       utm: { type: Schema.Types.Mixed, default: () => structuredClone(UTM_DEFAULTS) },
+      shortLinks: { type: Schema.Types.Mixed, default: () => structuredClone(SHORT_LINK_DEFAULTS) },
       altTextPolicy: { type: String, enum: ["block", "warn"], default: "block" },
       stripMediaMetadata: { type: Boolean, default: true },
       jitterMinutes: {
@@ -248,3 +251,4 @@ export * from "./publishing";
 export * from "./connections";
 export * from "./contacts";
 export * from "./members";
+export * from "./analytics";

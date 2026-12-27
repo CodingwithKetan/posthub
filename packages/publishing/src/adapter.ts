@@ -21,6 +21,8 @@ export type AdapterAccount = {
   platformMeta: Record<string, unknown>;
   /** UTM parameters for links to the workspace's own domains (null: none), from utmFor(). */
   utm?: UtmRender | null;
+  /** Swaps a link for a PostHub short link that counts clicks (null: links stay as they are). */
+  shortLink?: ((url: string) => string) | null;
 };
 
 /** A stored media file and its per-platform copies (server-side shape: includes storage keys). */
@@ -71,6 +73,8 @@ export type AdapterContext = {
    */
   linkPreview?: (url: string) => Promise<{ title: string; description: string; image: string | null }>;
   fetchImage?: (url: string) => Promise<{ bytes: Buffer; mimeType: string }>;
+  /** Where short links live (<base>/l/<code>): SHORT_LINK_BASE_URL, else APP_URL. None: no short links. */
+  shortLinkBase?: string;
 };
 
 export type LinkedInConfig = {
